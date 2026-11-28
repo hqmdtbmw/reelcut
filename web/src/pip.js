@@ -368,3 +368,23 @@ export function shiftPips(list, ranges, videoClips) {
   }
   return out;
 }
+
+// Make room for a clip that was inserted into the edit, like a
+// duplicated clip landing after the original, the same way the
+// audio track moves. An overlay starting at or after the insert
+// point moves later by the inserted length, and one straddling the
+// point is split in two first, so the part after the point resumes
+// from the right spot in its own video instead of playing straight
+// through the inserted clip. The offset is worked out at the video
+// speed under the split point, the same way the preview seeks, so
+// a split under a sped up clip counts double. Pass the video clips
+// from before the insert, so the speed is known; without them the
+// trim counts at normal speed. This is the mirror of shiftPips:
+// a cut pulls later overlays earlier, an insert pushes them later.
+export function insertPips(list, at, duration, videoClips) {
+  if (!list.length || !(duration > 0)) return list;
+  const pieces = splitPips(list, at, videoClips);
+  return pieces.map((clip) =>
+    clip.start >= at ? { ...clip, start: clip.start + duration } : clip,
+  );
+}

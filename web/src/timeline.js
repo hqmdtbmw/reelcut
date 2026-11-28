@@ -630,6 +630,28 @@ export function shiftTimedItems(items, ranges) {
   return out;
 }
 
+// Make room for a clip that was inserted into the edit, like a
+// duplicated clip landing after the original. Timed items starting
+// at or after the insert point move later by the inserted length,
+// so a caption still sits over the picture it belonged to. One
+// straddling the insert point keeps its start and gets longer by
+// the same amount, so it still ends over the same picture, and
+// anything fully before it stays exactly where it is. This is the
+// mirror of shiftTimedItems: a cut pulls later items earlier, an
+// insert pushes them later.
+export function insertTimedItems(items, at, duration) {
+  if (!items.length || !(duration > 0)) return items;
+  return items.map((item) => {
+    if (item.start >= at) {
+      return { ...item, start: item.start + duration, end: item.end + duration };
+    }
+    if (item.end > at) {
+      return { ...item, end: item.end + duration };
+    }
+    return item;
+  });
+}
+
 // Undo and redo. A history entry is a snapshot of the whole edit:
 // the clips, the text overlays, the captions, the audio track and
 // the music. Snapshots copy the clip and overlay objects, but the
@@ -921,6 +943,26 @@ export function shiftAudioClips(clips, ranges, videoClips) {
     }
   }
   return out;
+}
+
+// Make room on the audio track for a clip that was inserted into
+// the edit, like a duplicated clip landing after the original. A
+// clip starting at or after the insert point moves later by the
+// inserted length, and one straddling the point is split in two
+// first, so the part after the point resumes from the right spot
+// in its file instead of playing straight through the inserted
+// clip. The offset is worked out at the video speed under the
+// split point, the same way the preview seeks, so a split under a
+// sped up clip counts double. Pass the video clips from before
+// the insert, so the speed is known; without them the trim counts
+// at normal speed. This is the mirror of shiftAudioClips: a cut
+// pulls later clips earlier, an insert pushes them later.
+export function insertAudioClips(clips, at, duration, videoClips) {
+  if (!clips.length || !(duration > 0)) return clips;
+  const pieces = splitAudioClips(clips, at, videoClips);
+  return pieces.map((clip) =>
+    clip.start >= at ? { ...clip, start: clip.start + duration } : clip,
+  );
 }
 
 // Keep only the first target seconds of the audio track. Clips past

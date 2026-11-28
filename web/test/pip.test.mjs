@@ -6,6 +6,7 @@ import {
   clampPipClip,
   clampPipVolume,
   cutdownPips,
+  insertPips,
   makePipClip,
   pipClipSourceIn,
   pipFileOffset,
@@ -496,4 +497,41 @@ test("a saved single overlay migrates into a one-item list", () => {
   const migrated = pipsFromState({ pip: single });
   migrated[0].position = "top-left";
   assert.equal(single.position, "bottom-right");
+});
+
+// Duplicating a clip inserts a copy after the original, so every
+// overlay at or after that point moves later by the copy's length,
+// and one before it stays where it is.
+test("inserting a clip pushes later overlays later", () => {
+  const list = insertPips(
+    [
+      makePipClip("pip-1", "facecam.mp4", null, 2, 4, "bottom-right", "medium", 10),
+      makePipClip("pip-2", "facecam.mp4", null, 12, 3, "top-left", "small", 10),
+    ],
+    10,
+    5,
+  );
+  assert.deepEqual(
+    list.map((c) => [c.id, c.start, c.duration]),
+    [
+      ["pip-1", 2, 4],
+      ["pip-2", 17, 3],
+    ],
+  );
+});
+
+test("an overlay straddling the insert point splits and the second half moves later", () => {
+  const list = insertPips([pip(8, 4)], 10, 5, []);
+  assert.equal(list.length, 2);
+  assert.equal(list[0].id, "pip-1");
+  assert.equal(list[0].start, 8);
+  assert.equal(list[0].duration, 2);
+  assert.equal(list[1].id, "pip-1-s1");
+  assert.equal(list[1].start, 15);
+  assert.equal(list[1].duration, 2);
+  // It resumes 2 seconds into its own video, where the first half
+  // left off, and keeps its corner and size.
+  assert.equal(list[1].sourceIn, 2);
+  assert.equal(list[1].position, "bottom-right");
+  assert.equal(list[1].size, "medium");
 });

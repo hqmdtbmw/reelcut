@@ -28,6 +28,8 @@ import {
   effectiveVolume,
   followSelection,
   formatTime,
+  insertAudioClips,
+  insertTimedItems,
   makeAudioClip,
   makeClip,
   makeHistory,
@@ -65,6 +67,7 @@ import {
   addPipClip,
   clampPipClip,
   cutdownPips,
+  insertPips,
   makePipClip,
   pipFileOffset,
   pipRect,
@@ -795,6 +798,16 @@ export default function App() {
     if (next === clips) return;
     recordHistory();
     setClips(next);
+    // The copy pushes everything after it later, so the captions,
+    // the text overlays, the audio track and the overlays move with
+    // it, the same as they do for the other edits. The insert point
+    // is the end of the original, and the shift is the copy's length.
+    const at = selected.start + clipDuration(selected);
+    const len = clipDuration(selected);
+    setCaptions((prev) => insertTimedItems(prev, at, len));
+    setOverlays((prev) => insertTimedItems(prev, at, len));
+    setAudioClips(insertAudioClips(audioClipsRef.current, at, len, clips));
+    setPips(insertPips(pipsRef.current, at, len, clips));
     setSelectedId(next[idx + 1].id);
     setAgentSay(`Duplicated ${selected.name}. The copy sits right after it.`);
   }
@@ -1181,6 +1194,15 @@ export default function App() {
         const idx = packed.findIndex((c) => c.id === clip.id);
         const next = duplicateClip(clips, clip.id);
         setClips(next);
+        // The copy pushes everything after it later, so the captions,
+        // the text overlays, the audio track and the overlays move
+        // with it, the same as they do for the other edits.
+        const at = clip.start + clipDuration(clip);
+        const len = clipDuration(clip);
+        setCaptions((prev) => insertTimedItems(prev, at, len));
+        setOverlays((prev) => insertTimedItems(prev, at, len));
+        setAudioClips(insertAudioClips(audioClipsRef.current, at, len, clips));
+        setPips(insertPips(pipsRef.current, at, len, clips));
         setSelectedId(next[idx + 1].id);
         setAgentSay(`Duplicated ${clip.name}. The copy sits right after it.`);
         return;

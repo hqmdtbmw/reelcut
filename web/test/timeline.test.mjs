@@ -31,6 +31,8 @@ import {
   effectiveVolume,
   formatTime,
   followSelection,
+  insertAudioClips,
+  insertTimedItems,
   makeAudioClip,
   makeClip,
   makeHistory,
@@ -64,7 +66,7 @@ import {
   trimClip,
   undoHistory,
 } from "../src/timeline.js";
-import { makePipClip, shiftPips, splitPips } from "../src/pip.js";
+import { insertPips, makePipClip, shiftPips, splitPips } from "../src/pip.js";
 
 function twoClips() {
   return [
@@ -305,6 +307,149 @@ test("deleting the last clip leaves earlier items where they are", () => {
     ),
     [[2, 3]],
   );
+});
+
+// Duplicating a clip pushes everything after it later, so the
+// captions, the text overlays, the audio track and the picture in
+// picture overlays all shift by the copy's length. Items starting
+// on the insert point move too, ones straddling it get longer or
+// split so they still cover the same picture, and the rest stay
+// put. This is the shift both duplicate paths in the app run over
+// the end of the original clip.
+test("duplicating a clip moves the captions, text, audio and overlays with it", () => {
+  const clips = twoClips();
+  const original = packClips(clips)[0];
+  const at = original.start + clipDuration(original);
+  const len = clipDuration(original);
+  assert.equal(at, 10);
+  assert.equal(len, 10);
+  assert.equal(totalDuration(duplicateClip(clips, "a")), 26);
+
+  const captions = [
+    { text: "early", start: 2, end: 4 },
+    { text: "straddler", start: 8, end: 12 },
+    { text: "on the point", start: 10, end: 12 },
+    { text: "late", start: 11, end: 13 },
+  ];
+  assert.deepEqual(insertTimedItems(captions, at, len), [
+    { text: "early", start: 2, end: 4 },
+    { text: "straddler", start: 8, end: 22 },
+    { text: "on the point", start: 20, end: 22 },
+    { text: "late", start: 21, end: 23 },
+  ]);
+
+  const overlays = [
+    { text: "early", start: 3, end: 5 },
+    { text: "late", start: 12, end: 14 },
+  ];
+  assert.deepEqual(insertTimedItems(overlays, at, len), [
+    { text: "early", start: 3, end: 5 },
+    { text: "late", start: 22, end: 24 },
+  ]);
+
+  const audio = [
+    makeAudioClip("voice", "voice.mp3", null, 11, 3),
+    makeAudioClip("early", "early.mp3", null, 2, 2),
+    makeAudioClip("straddler", "talk.mp3", null, 8, 4),
+  ];
+  const movedAudio = insertAudioClips(audio, at, len, clips);
+  assert.deepEqual(
+    movedAudio.map((c) => [c.id, c.start, c.duration, c.sourceIn]),
+    [
+      ["voice", 21, 3, 0],
+      ["early", 2, 2, 0],
+      ["straddler", 8, 2, 0],
+      ["straddler-s1", 20, 2, 2],
+    ],
+  );
+  // The second half of a split voiceover keeps its file, volume
+  // and mute flag, so it still sounds the same, just later.
+  assert.equal(movedAudio[3].name, "talk.mp3");
+  assert.equal(movedAudio[3].volume, 1);
+  assert.equal(movedAudio[3].muted, false);
+
+  const pips = [
+    makePipClip("pip-1", "pip.mp4", null, 11, 2, "bottom-right", "medium", 2),
+    makePipClip("pip-2", "pip.mp4", null, 2, 2, "bottom-right", "medium", 2),
+    makePipClip("pip-3", "pip.mp4", null, 8, 4, "bottom-right", "medium", 4),
+  ];
+  const movedPips = insertPips(pips, at, len, clips);
+  assert.deepEqual(
+    movedPips.map((c) => [c.id, c.start, c.duration, c.sourceIn]),
+    [
+      ["pip-1", 21, 2, 0],
+      ["pip-2", 2, 2, 0],
+      ["pip-3", 8, 2, 0],
+      ["pip-3-s1", 20, 2, 2],
+    ],
+  );
+  assert.equal(movedPips[3].position, "bottom-right");
+  assert.equal(movedPips[3].size, "medium");
+});
+
+// A split under a sped up clip counts double, so the second half
+// of a voiceover or an overlay resumes twice as far into its file.
+test("duplicating a sped up clip counts the split at its speed", () => {
+  const sped = twoClips().map((c) => (c.id === "a" ? { ...c, speed: 2, sourceOut: 20 } : c));
+  const original = packClips(sped)[0];
+  assert.equal(clipDuration(original), 10);
+  const at = original.start + clipDuration(original);
+  const movedAudio = insertAudioClips(
+    [makeAudioClip("straddler", "talk.mp3", null, 8, 4)],
+    at,
+    10,
+    sped,
+  );
+  assert.deepEqual(
+    movedAudio.map((c) => [c.id, c.start, c.duration, c.sourceIn]),
+    [
+      ["straddler", 8, 2, 0],
+      ["straddler-s1", 20, 2, 4],
+    ],
+  );
+  const movedPips = insertPips(
+    [makePipClip("pip-1", "pip.mp4", null, 8, 4, "bottom-right", "medium", 8)],
+    at,
+    10,
+    sped,
+  );
+  assert.deepEqual(
+    movedPips.map((c) => [c.id, c.start, c.duration, c.sourceIn]),
+    [
+      ["pip-1", 8, 2, 0],
+      ["pip-1-s1", 20, 2, 4],
+    ],
+  );
+});
+
+test("duplicating the last clip leaves earlier items where they are", () => {
+  const clips = twoClips();
+  const last = packClips(clips)[1];
+  const at = last.start + clipDuration(last);
+  const len = clipDuration(last);
+  assert.equal(at, 16);
+  assert.deepEqual(insertTimedItems([{ text: "early", start: 2, end: 4 }], at, len), [
+    { text: "early", start: 2, end: 4 },
+  ]);
+  assert.deepEqual(
+    insertAudioClips([makeAudioClip("voice", "voice.mp3", null, 2, 3)], at, len, clips).map((c) => [
+      c.start,
+      c.duration,
+    ]),
+    [[2, 3]],
+  );
+  assert.deepEqual(
+    insertPips([makePipClip("pip-1", "pip.mp4", null, 2, 3, "bottom-right", "medium", 3)], at, len, clips).map(
+      (c) => [c.start, c.duration],
+    ),
+    [[2, 3]],
+  );
+  // Nothing to insert means nothing moves, and the lists come back
+  // as they were.
+  const items = [{ text: "early", start: 2, end: 4 }];
+  assert.equal(insertTimedItems(items, at, 0), items);
+  assert.equal(insertAudioClips([], at, len, clips).length, 0);
+  assert.equal(insertPips([], at, len, clips).length, 0);
 });
 
 test("move reorders", () => {
