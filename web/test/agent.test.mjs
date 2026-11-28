@@ -41,6 +41,29 @@ test("split and delete", () => {
   assert.deepEqual(parseCommand("delete clip 2"), { kind: "delete-clip", index: 1 });
 });
 
+test("trim a clip to the playhead", () => {
+  assert.deepEqual(parseCommand("trim this clip to the playhead", { selectedIndex: 1 }), {
+    kind: "trim-to-playhead",
+    side: "start",
+    index: 1,
+  });
+  assert.deepEqual(parseCommand("trim the start of this clip to the playhead", { selectedIndex: 0 }), {
+    kind: "trim-to-playhead",
+    side: "start",
+    index: 0,
+  });
+  assert.deepEqual(parseCommand("trim the end of clip 2 to the playhead"), {
+    kind: "trim-to-playhead",
+    side: "end",
+    index: 1,
+  });
+  assert.deepEqual(parseCommand("trim clip 2 to the playhead"), {
+    kind: "trim-to-playhead",
+    side: "start",
+    index: 1,
+  });
+});
+
 test("duplicate a clip", () => {
   assert.deepEqual(parseCommand("duplicate this clip", { selectedIndex: 1 }), {
     kind: "duplicate-clip",

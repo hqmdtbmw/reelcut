@@ -64,6 +64,7 @@ import {
   totalDuration,
   transitionDuration,
   trimClip,
+  trimClipToPlayhead,
   undoHistory,
 } from "../src/timeline.js";
 import { insertPips, makePipClip, shiftPips, splitPips } from "../src/pip.js";
@@ -86,6 +87,71 @@ test("trim shortens and reflows", () => {
   const out = trimClip(twoClips(), "a", 2, 8);
   assert.equal(clipDuration(out[0]), 6);
   assert.equal(totalDuration(out), 12);
+});
+
+test("trim to playhead from the start", () => {
+  const out = trimClipToPlayhead(twoClips(), "a", 4, "start");
+  assert.deepEqual(out.range, { start: 0, end: 4 });
+  assert.equal(out.clips[0].sourceIn, 4);
+  assert.equal(clipDuration(out.clips[0]), 6);
+  assert.equal(totalDuration(out.clips), 12);
+});
+
+test("trim to playhead from the end", () => {
+  const out = trimClipToPlayhead(twoClips(), "b", 13, "end");
+  assert.deepEqual(out.range, { start: 13, end: 16 });
+  assert.equal(out.clips[1].sourceOut, 3);
+  assert.equal(clipDuration(out.clips[1]), 3);
+  assert.equal(totalDuration(out.clips), 13);
+});
+
+test("trim to playhead counts source seconds at the clip speed", () => {
+  const clips = [{ ...makeClip("a", "a.mp4", null, 10), speed: 2 }];
+  const out = trimClipToPlayhead(clips, "a", 2, "start");
+  assert.equal(out.clips[0].sourceIn, 4);
+  assert.equal(clipDuration(out.clips[0]), 3);
+});
+
+test("trim to playhead does nothing outside the clip", () => {
+  assert.equal(trimClipToPlayhead(twoClips(), "a", 0, "start"), null);
+  assert.equal(trimClipToPlayhead(twoClips(), "a", 10, "start"), null);
+  assert.equal(trimClipToPlayhead(twoClips(), "a", 12, "end"), null);
+  assert.equal(trimClipToPlayhead(twoClips(), "nope", 4, "start"), null);
+  assert.equal(trimClipToPlayhead(twoClips(), "a", 4, "middle"), null);
+});
+
+test("trim to playhead does nothing when almost nothing would be left", () => {
+  assert.equal(trimClipToPlayhead(twoClips(), "a", 9.95, "start"), null);
+  assert.equal(trimClipToPlayhead(twoClips(), "a", 0.05, "end"), null);
+});
+
+// A trim to the playhead moves the timed items with the cut: a
+// caption straddling the cut is trimmed to it, one after it shifts
+// earlier, and a voiceover clip straddling the cut resumes from
+// where its words left off instead of starting over.
+test("a trim to the playhead moves captions and audio with it", () => {
+  const clips = twoClips();
+  const out = trimClipToPlayhead(clips, "a", 4, "start");
+  const captions = [
+    { text: "before", start: 2, end: 6 },
+    { text: "later", start: 12, end: 14 },
+  ];
+  assert.deepEqual(shiftTimedItems(captions, [out.range]), [
+    { text: "before", start: 0, end: 2 },
+    { text: "later", start: 8, end: 10 },
+  ]);
+  const audio = [makeAudioClip("v", "voice.mp3", null, 3, 4)];
+  const moved = shiftAudioClips(audio, [out.range], clips);
+  assert.equal(moved.length, 1);
+  assert.equal(moved[0].start, 0);
+  assert.equal(moved[0].duration, 3);
+  assert.equal(moved[0].sourceIn, 1);
+});
+
+test("a trim of the end pulls later captions earlier", () => {
+  const out = trimClipToPlayhead(twoClips(), "a", 6, "end");
+  const captions = [{ text: "later", start: 12, end: 14 }];
+  assert.deepEqual(shiftTimedItems(captions, [out.range]), [{ text: "later", start: 8, end: 10 }]);
 });
 
 test("split makes two clips", () => {

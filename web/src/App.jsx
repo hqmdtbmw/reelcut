@@ -59,6 +59,7 @@ import {
   totalDuration,
   transitionDuration,
   trimClip,
+  trimClipToPlayhead,
   undoHistory,
 } from "./timeline.js";
 import { EXAMPLE_COMMANDS, parseCommand } from "./agent.js";
@@ -794,6 +795,36 @@ export default function App() {
     setAgentSay(`Split ${currentClip.name} at ${formatTime(playhead)}.`);
   }
 
+  // Trim a clip to the playhead, from the start or the end. The
+  // captions, the text overlays, the audio track and the overlays
+  // move with the trim, the same way they do for the other cuts.
+  // Trimming the start leaves the playhead at the start of what is
+  // left, so it moves back to the clip start.
+  function trimToPlayhead(clip, side) {
+    if (!clip) return;
+    const out = trimClipToPlayhead(clips, clip.id, playhead, side);
+    if (!out) {
+      setAgentSay(
+        side === "start"
+          ? "Move the playhead inside the clip first, with a bit of the clip before it, to trim the start."
+          : "Move the playhead inside the clip first, with a bit of the clip after it, to trim the end.",
+      );
+      return;
+    }
+    recordHistory();
+    setClips(out.clips);
+    setCaptions((prev) => shiftTimedItems(prev, [out.range]));
+    setOverlays((prev) => shiftTimedItems(prev, [out.range]));
+    const nextAudio = shiftAudioClips(audioClipsRef.current, [out.range], clips);
+    setAudioClips(nextAudio);
+    setSelectedAudioId(followSelection(audioClipsRef.current, nextAudio, selectedAudioId, playhead));
+    const nextPips = shiftPips(pipsRef.current, [out.range], clips);
+    setPips(nextPips);
+    setSelectedPipId(followSelection(pipsRef.current, nextPips, selectedPipId, playhead));
+    if (side === "start") seek(clip.start);
+    setAgentSay(`Trimmed the ${side} of ${clip.name} to ${formatTime(playhead)}.`);
+  }
+
   function deleteSelected() {
     if (!selected) return;
     recordHistory();
@@ -1190,6 +1221,12 @@ export default function App() {
         setPips(nextPips);
         setSelectedPipId(followSelection(pipsRef.current, nextPips, selectedPipId, parsed.seconds));
         setAgentSay(`Split ${clip.name} at ${formatTime(parsed.seconds)}.`);
+        return;
+      }
+      case "trim-to-playhead": {
+        const { clip, error } = resolveCommandClip(parsed.index, "trim it to the playhead");
+        if (error) return setAgentSay(error);
+        trimToPlayhead(clip, parsed.side);
         return;
       }
       case "delete-clip": {
@@ -2126,6 +2163,22 @@ export default function App() {
                   </button>
                   <button type="button" onClick={duplicateSelected}>
                     Duplicate clip
+                  </button>
+                </div>
+                <div className="row">
+                  <button
+                    type="button"
+                    onClick={() => trimToPlayhead(selected, "start")}
+                    disabled={playhead <= selected.start || playhead >= selected.start + clipDuration(selected)}
+                  >
+                    Trim start to playhead
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => trimToPlayhead(selected, "end")}
+                    disabled={playhead <= selected.start || playhead >= selected.start + clipDuration(selected)}
+                  >
+                    Trim end to playhead
                   </button>
                 </div>
                 <label>

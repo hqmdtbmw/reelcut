@@ -11,6 +11,11 @@
 //   { kind: "make-vertical" } | { kind: "make-horizontal" }
 //   { kind: "speed-all", factor }
 //   { kind: "split-at", seconds }
+//   { kind: "trim-to-playhead", side, index }
+// "trim this clip to the playhead" trims the selected clip, "trim
+// the end of clip 2 to the playhead" names one. With no side named
+// it trims the start, so the clip begins where the playhead sits.
+// An index of -1 means the selected clip.
 //   { kind: "delete-clip", index }
 //   { kind: "duplicate-clip", index }
 // "duplicate this clip" and "copy clip 2" copy a clip and put
@@ -112,6 +117,19 @@ export function parseCommand(rawText, context = {}) {
   const splitAt = text.match(/split (?:at|around) (\d+(?:\.\d+)?)\s*(?:seconds?|secs?|s\b)?/);
   if (splitAt) {
     return { kind: "split-at", seconds: parseFloat(splitAt[1]) };
+  }
+
+  // "trim this clip to the playhead", "trim the start of this clip
+  // to the playhead", "trim the end of clip 2 to the playhead".
+  // With no side named it trims the start. A number names the clip,
+  // otherwise it is the selected one.
+  if (/trim .* to the playhead/.test(text)) {
+    const side = /end|after/.test(text) ? "end" : "start";
+    const named = text.match(/clip (\d+)/);
+    const index = named
+      ? parseInt(named[1], 10) - 1
+      : context.selectedIndex ?? -1;
+    return { kind: "trim-to-playhead", side, index };
   }
 
   const deleteClip = text.match(/delete clip (\d+)/);
@@ -323,6 +341,7 @@ export const EXAMPLE_COMMANDS = [
   "make it vertical",
   "speed the whole thing up",
   "split at 10 seconds",
+  "trim this clip to the playhead",
   "duplicate this clip",
   "add text hello world from 2 to 5",
   "mute it",

@@ -391,6 +391,42 @@ export function trimClip(clips, id, newIn, newOut) {
   });
 }
 
+// Trim a clip to the playhead. "start" drops everything before the
+// playhead in the clip, "end" drops everything after it. Returns
+// null when there is nothing to trim: no such clip, the playhead
+// sits outside the clip, or less than a tenth of a second would be
+// left. Otherwise it returns the new clips plus the range that was
+// cut out, so the caller can move the captions, text overlays,
+// audio track and overlays with it, the same way the other cuts do.
+// A sped up clip counts its source seconds at its speed, so the
+// trim lands on the frame under the playhead.
+export function trimClipToPlayhead(clips, id, playhead, side) {
+  const packed = packClips(clips);
+  const idx = packed.findIndex((c) => c.id === id);
+  if (idx === -1) return null;
+  if (side !== "start" && side !== "end") return null;
+  const clip = packed[idx];
+  const start = clip.start;
+  const end = start + clipDuration(clip);
+  if (playhead <= start || playhead >= end) return null;
+  const speed = clip.speed > 0 ? clip.speed : 1;
+  const cutSource = clip.sourceIn + (playhead - start) * speed;
+  let next;
+  let range;
+  if (side === "start") {
+    if ((clip.sourceOut - cutSource) / speed < 0.1) return null;
+    next = { ...clip, sourceIn: cutSource };
+    range = { start, end: playhead };
+  } else {
+    if ((cutSource - clip.sourceIn) / speed < 0.1) return null;
+    next = { ...clip, sourceOut: cutSource };
+    range = { start: playhead, end };
+  }
+  const out = [...packed];
+  out[idx] = next;
+  return { clips: out.map(stripStart), range };
+}
+
 // Split ids stay short no matter how many times a clip is cut.
 // The first half keeps the clip id, the second half gets the base
 // id plus a split number, so splitting a split clip gives
