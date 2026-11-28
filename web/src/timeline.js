@@ -208,6 +208,26 @@ export function crossfadeAtTime(packed, time) {
   return null;
 }
 
+// Which side of a dissolve a clip sits on, and the frozen frame
+// the other clip in the join needs. A clip on the left of the join
+// dissolves into the next clip, so the other side shows the next
+// clip's first frame. A clip on the right dissolves out of the
+// previous clip, so the other side shows the previous clip's last
+// frame. The two sides need different frozen frames, which is why
+// the preview and the export keep one video element per side: a
+// clip with a dissolve on both sides never has to swap a clip
+// mid-dissolve and draw a stale frame.
+export function blendOtherClip(clip, blend) {
+  if (!clip || !blend) return null;
+  if (clip.id === blend.left.id) {
+    return { other: blend.right, frozen: blend.right.sourceIn, side: "left" };
+  }
+  if (clip.id === blend.right.id) {
+    return { other: blend.left, frozen: Math.max(0, blend.left.sourceOut - 0.05), side: "right" };
+  }
+  return null;
+}
+
 // Set the crossfade into one clip from the one before it. The
 // stored length is clamped to what the two clips allow right now:
 // at most 2 seconds, and never longer than the shorter of the two

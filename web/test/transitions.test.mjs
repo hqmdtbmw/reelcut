@@ -3,6 +3,7 @@ import assert from "node:assert/strict";
 import {
   CROSSFADE_DEFAULT,
   CROSSFADE_MAX,
+  blendOtherClip,
   canUndo,
   clearAllTransitionsIn,
   clampTransitionDuration,
@@ -85,6 +86,42 @@ test("a crossfade window sits centred on the join", () => {
   assert.equal(crossfadeAtTime(packClips(twoClips()), 10), null);
   // One clip has no join at all.
   assert.equal(crossfadeAtTime(packClips([makeClip("a", "a.mp4", null, 10)]), 5), null);
+});
+
+test("each side of a dissolve needs its own frozen frame", () => {
+  const clips = setAllTransitionsIn(threeClips(), 1);
+  const packed = packClips(clips);
+  const middle = packed[1];
+  // The first dissolve window: the middle clip sits on the right,
+  // so the other side shows the first clip's last frame.
+  const first = crossfadeAtTime(packed, 9.75);
+  assert.equal(first.left.id, "a");
+  assert.equal(first.right.id, "b");
+  assert.deepEqual(blendOtherClip(middle, first), {
+    other: packed[0],
+    frozen: 9.95,
+    side: "right",
+  });
+  // The second dissolve window: the middle clip sits on the left,
+  // so the other side shows the third clip's first frame.
+  const second = crossfadeAtTime(packed, 20.25);
+  assert.equal(second.left.id, "b");
+  assert.equal(second.right.id, "c");
+  assert.deepEqual(blendOtherClip(middle, second), {
+    other: packed[2],
+    frozen: 0,
+    side: "left",
+  });
+  // The two sides ask for different clips, so one element per side
+  // never has to swap mid-clip.
+  assert.notEqual(
+    blendOtherClip(middle, first).other.id,
+    blendOtherClip(middle, second).other.id,
+  );
+  // A clip that is not in the join, and no dissolve at all, give back null.
+  assert.equal(blendOtherClip(packed[0], second), null);
+  assert.equal(blendOtherClip(middle, null), null);
+  assert.equal(blendOtherClip(null, first), null);
 });
 
 test("fade in and out opacity ramps at the ends and holds in the middle", () => {

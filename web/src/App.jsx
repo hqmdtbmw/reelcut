@@ -7,6 +7,7 @@ import {
   adjustClipVolume,
   audioFileOffset,
   audioRateAtTime,
+  blendOtherClip,
   boringRanges,
   canRedo,
   canUndo,
@@ -114,6 +115,11 @@ export default function App() {
 
   const videoRef = useRef(null);
   const transitionVideoRef = useRef(null);
+  // The second video for a dissolve: one element holds the next
+  // clip's first frame, the other holds the previous clip's last
+  // frame, so a clip with a dissolve on both sides never has to
+  // swap a clip mid-dissolve and show a stale frame.
+  const transitionVideo2Ref = useRef(null);
   const pipVideoElsRef = useRef(new Map());
   const pipInputRef = useRef(null);
   const trackRef = useRef(null);
@@ -318,8 +324,10 @@ export default function App() {
     if (playing) return;
     const video = videoRef.current;
     const blendVideo = transitionVideoRef.current;
+    const blendVideo2 = transitionVideo2Ref.current;
     if (!video || !currentClip) {
       if (blendVideo) blendVideo.style.opacity = "0";
+      if (blendVideo2) blendVideo2.style.opacity = "0";
       return;
     }
     const blend = crossfadeAtTime(packed, playhead);
@@ -328,21 +336,27 @@ export default function App() {
       video.style.opacity = String(
         clipFadeOpacity(currentClip, playhead) * (incomingIsCurrent ? blend.progress : 1 - blend.progress),
       );
-      if (blendVideo) {
-        const other = incomingIsCurrent ? blend.left : blend.right;
-        const frozen = incomingIsCurrent ? other.sourceOut - 0.05 : other.sourceIn;
-        if (blendVideo.dataset.clip !== other.id) {
-          blendVideo.dataset.clip = other.id;
-          blendVideo.src = other.url;
+      // Each side of the dissolve has its own element, frozen on
+      // its edge frame, so scrubbing from one window to the other
+      // never shows the wrong clip's frame.
+      const other = blendOtherClip(currentClip, blend);
+      const active = other?.side === "left" ? blendVideo : blendVideo2;
+      const idle = other?.side === "left" ? blendVideo2 : blendVideo;
+      if (active && other) {
+        if (active.dataset.clip !== other.other.id) {
+          active.dataset.clip = other.other.id;
+          active.src = other.other.url;
         }
-        if (Math.abs(blendVideo.currentTime - frozen) > 0.3) {
-          blendVideo.currentTime = Math.max(0, frozen);
+        if (Math.abs(active.currentTime - other.frozen) > 0.3) {
+          active.currentTime = Math.max(0, other.frozen);
         }
-        blendVideo.style.opacity = String(incomingIsCurrent ? 1 - blend.progress : blend.progress);
+        active.style.opacity = String(incomingIsCurrent ? 1 - blend.progress : blend.progress);
       }
+      if (idle) idle.style.opacity = "0";
     } else {
       video.style.opacity = String(clipFadeOpacity(currentClip, playhead));
       if (blendVideo) blendVideo.style.opacity = "0";
+      if (blendVideo2) blendVideo2.style.opacity = "0";
     }
   }, [playing, playhead, packed, currentClip]);
 
@@ -420,28 +434,38 @@ export default function App() {
       // into the other across the join.
       const blend = crossfadeAtTime(packClips(clipsRef.current), t);
       const blendVideo = transitionVideoRef.current;
+      const blendVideo2 = transitionVideo2Ref.current;
       if (blend) {
         const incomingIsCurrent = t >= blend.join;
         video.style.opacity = String(
           clipFadeOpacity(clip, t) * (incomingIsCurrent ? blend.progress : 1 - blend.progress),
         );
-        if (blendVideo) {
-          const other = incomingIsCurrent ? blend.left : blend.right;
-          const frozen = incomingIsCurrent ? other.sourceOut - 0.05 : other.sourceIn;
-          if (blendVideo.dataset.clip !== other.id) {
-            blendVideo.dataset.clip = other.id;
-            blendVideo.src = other.url;
+        // Each side of the dissolve has its own element, frozen on
+        // its edge frame, so the playhead crossing from one window
+        // to the other never shows the wrong clip's frame.
+        const other = blendOtherClip(clip, blend);
+        const active = other?.side === "left" ? blendVideo : blendVideo2;
+        const idle = other?.side === "left" ? blendVideo2 : blendVideo;
+        if (active && other) {
+          if (active.dataset.clip !== other.other.id) {
+            active.dataset.clip = other.other.id;
+            active.src = other.other.url;
           }
-          if (Math.abs(blendVideo.currentTime - frozen) > 0.3) {
-            blendVideo.currentTime = Math.max(0, frozen);
+          if (Math.abs(active.currentTime - other.frozen) > 0.3) {
+            active.currentTime = Math.max(0, other.frozen);
           }
-          blendVideo.style.opacity = String(incomingIsCurrent ? 1 - blend.progress : blend.progress);
+          active.style.opacity = String(incomingIsCurrent ? 1 - blend.progress : blend.progress);
         }
+        if (idle) idle.style.opacity = "0";
       } else {
         video.style.opacity = String(clipFadeOpacity(clip, t));
         if (blendVideo) {
           blendVideo.style.opacity = "0";
           blendVideo.pause();
+        }
+        if (blendVideo2) {
+          blendVideo2.style.opacity = "0";
+          blendVideo2.pause();
         }
       }
       video.play().catch(() => {});
@@ -1501,6 +1525,14 @@ export default function App() {
     const blendVideo = document.createElement("video");
     blendVideo.muted = true;
     blendVideo.crossOrigin = "anonymous";
+    // A third video, one per side of a dissolve. This one holds
+    // the previous clip's last frame, the one above holds the next
+    // clip's first frame, so a clip with a dissolve on both sides
+    // has both frozen frames ready before its frames start, and
+    // the frame loop never has to swap a clip mid-dissolve.
+    const blendVideo2 = document.createElement("video");
+    blendVideo2.muted = true;
+    blendVideo2.crossOrigin = "anonymous";
     // The picture in picture overlays, drawn on top of each frame
     // while they are on screen. Each one plays at the speed of
     // the clip underneath, the same as in the preview, and loops
@@ -1616,11 +1648,11 @@ export default function App() {
         }
         // Line the dissolve up too. A clip on the left of a join
         // needs the next clip's first frame, a clip on the right
-        // needs the previous clip's last frame. A clip in the
-        // middle with a crossfade on both sides starts with the
-        // next clip's frame and swaps to the previous one when
-        // the second window opens, the frame loop below re-seeks
-        // it then.
+        // needs the previous clip's last frame. Each side gets its
+        // own video element, both sought before the frames start,
+        // so a clip in the middle with a crossfade on both sides
+        // shows the right frozen frame in each window, with no
+        // swap mid-clip and no stale frame baked into the export.
         const joinIndex = packed.findIndex((c) => c.id === clip.id);
         const leftNeighbour = joinIndex > 0 ? packed[joinIndex - 1] : null;
         const rightNeighbour = joinIndex < packed.length - 1 ? packed[joinIndex + 1] : null;
@@ -1628,17 +1660,17 @@ export default function App() {
           rightNeighbour && transitionDuration(clip, rightNeighbour) > 0 ? rightNeighbour : null;
         const dissolveLeft =
           leftNeighbour && transitionDuration(leftNeighbour, clip) > 0 ? leftNeighbour : null;
-        if (dissolveRight || dissolveLeft) {
-          const other = dissolveRight || dissolveLeft;
-          const frozen = dissolveRight ? other.sourceIn : other.sourceOut - 0.05;
-          if (blendVideo.dataset.clip !== other.id) {
-            blendVideo.dataset.clip = other.id;
-            blendVideo.src = other.url;
-            await waitFor(blendVideo, "loadedmetadata");
+        const readyBlendVideo = async (el, other, frozen) => {
+          if (el.dataset.clip !== other.id) {
+            el.dataset.clip = other.id;
+            el.src = other.url;
+            await waitFor(el, "loadedmetadata");
           }
-          blendVideo.currentTime = Math.max(0, frozen);
-          await waitFor(blendVideo, "seeked");
-        }
+          el.currentTime = Math.max(0, frozen);
+          await waitFor(el, "seeked");
+        };
+        if (dissolveRight) await readyBlendVideo(blendVideo, dissolveRight, dissolveRight.sourceIn);
+        if (dissolveLeft) await readyBlendVideo(blendVideo2, dissolveLeft, dissolveLeft.sourceOut - 0.05);
         while (video.currentTime < clip.sourceOut - 0.05) {
           const t = clipStart + (video.currentTime - clip.sourceIn) / clip.speed;
           ctx.fillStyle = "#000";
@@ -1655,24 +1687,21 @@ export default function App() {
           let alpha = clipFadeOpacity(clip, t);
           const blend = crossfadeAtTime(packed, t);
           if (blend) {
-            const other = clip.id === blend.left.id ? blend.right : blend.left;
-            const frozen = clip.id === blend.left.id ? other.sourceIn : other.sourceOut - 0.05;
-            if (blendVideo.dataset.clip !== other.id) {
-              blendVideo.dataset.clip = other.id;
-              blendVideo.src = other.url;
-            }
-            if (Math.abs(blendVideo.currentTime - frozen) > 0.3) {
-              blendVideo.currentTime = Math.max(0, frozen);
-            }
-            const ow = blendVideo.videoWidth || width;
-            const oh = blendVideo.videoHeight || height;
+            // The frozen frame for this side was set up before the
+            // clip started, so there is nothing to seek here. The
+            // right element is already showing the right frame,
+            // even when this clip has a dissolve on both sides.
+            const other = blendOtherClip(clip, blend);
+            const blendEl = other.side === "left" ? blendVideo : blendVideo2;
+            const ow = blendEl.videoWidth || width;
+            const oh = blendEl.videoHeight || height;
             const oscale = Math.max(width / ow, height / oh);
             const odw = ow * oscale;
             const odh = oh * oscale;
             const p = blend.progress;
             ctx.globalAlpha = clip.id === blend.left.id ? p : 1 - p;
-            ctx.filter = clipFilter(other);
-            ctx.drawImage(blendVideo, (width - odw) / 2, (height - odh) / 2, odw, odh);
+            ctx.filter = clipFilter(other.other);
+            ctx.drawImage(blendEl, (width - odw) / 2, (height - odh) / 2, odw, odh);
             ctx.filter = "none";
             alpha = alpha * (clip.id === blend.left.id ? 1 - p : p);
           }
@@ -1734,6 +1763,7 @@ export default function App() {
       recorder.stop();
       video.pause();
       blendVideo.pause();
+      blendVideo2.pause();
       for (const pipVideo of pipVideos) pipVideo.pause();
       stopExportAudio(mix);
     }
@@ -1803,6 +1833,13 @@ export default function App() {
                 />
                 <video
                   ref={transitionVideoRef}
+                  className="transition-video"
+                  muted
+                  playsInline
+                  preload="auto"
+                />
+                <video
+                  ref={transitionVideo2Ref}
                   className="transition-video"
                   muted
                   playsInline
