@@ -3,6 +3,7 @@ import assert from "node:assert/strict";
 import {
   addAudioClip,
   adjustClipEffect,
+  adjustClipSpeed,
   adjustClipVolume,
   audioClipsAtTime,
   audioClipLoops,
@@ -15,6 +16,7 @@ import {
   canRedo,
   canUndo,
   clampAudioVolume,
+  clampClipSpeed,
   clampClipVolume,
   clampEffect,
   clampMusicVolume,
@@ -50,6 +52,7 @@ import {
   setAudioClipVolume,
   setClipEffects,
   setClipMuted,
+  setClipSpeed,
   setClipVolume,
   setTransitionIn,
   shiftAudioClips,
@@ -729,6 +732,31 @@ test("clip volume clamps to 0 to 1", () => {
   assert.equal(clampClipVolume(0), 0);
   assert.equal(clampClipVolume(NaN), 1);
   assert.equal(clampClipVolume(undefined), 1);
+});
+
+test("one clip's speed clamps to the panel range", () => {
+  assert.equal(clampClipSpeed(2), 2);
+  assert.equal(clampClipSpeed(0.25), 0.25);
+  assert.equal(clampClipSpeed(4), 4);
+  assert.equal(clampClipSpeed(0.1), 0.25);
+  assert.equal(clampClipSpeed(10), 4);
+  assert.equal(clampClipSpeed(NaN), 1);
+  assert.equal(clampClipSpeed(undefined), 1);
+  const clips = twoClips();
+  const set = setClipSpeed(clips, "a", 2);
+  assert.equal(set[0].speed, 2);
+  assert.equal(set[1].speed, 1);
+  assert.equal(setClipSpeed(clips, "a", 10)[0].speed, 4);
+  assert.equal(setClipSpeed(clips, "a", 0.1)[0].speed, 0.25);
+  assert.deepEqual(setClipSpeed(clips, "nope", 2), clips);
+  const up = adjustClipSpeed(clips, "a", 0.25);
+  assert.equal(up[0].speed, 1.25);
+  assert.equal(up[1].speed, 1);
+  const down = adjustClipSpeed(up, "a", -0.5);
+  assert.equal(down[0].speed, 0.75);
+  assert.equal(adjustClipSpeed(clips, "a", 10)[0].speed, 4);
+  assert.equal(adjustClipSpeed(clips, "a", -10)[0].speed, 0.25);
+  assert.deepEqual(adjustClipSpeed(clips, "nope", 0.25), clips);
 });
 
 test("a muted clip is silent but keeps its volume", () => {

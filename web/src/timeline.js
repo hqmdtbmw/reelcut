@@ -85,6 +85,36 @@ export function toggleClipMuted(clips, id) {
   });
 }
 
+// Per-clip speed. The panel slider runs 0.25x to 4x, so the agent
+// uses the same limits: a clip never runs slower than a quarter
+// speed or faster than four times. Bad input falls back to normal
+// speed, the same way the volume clamps fall back to full.
+export const CLIP_SPEED_MIN = 0.25;
+export const CLIP_SPEED_MAX = 4;
+export const CLIP_SPEED_STEP = 0.25;
+
+// Clamp one clip's speed to the 0.25x to 4x range.
+export function clampClipSpeed(speed) {
+  if (!Number.isFinite(speed)) return 1;
+  return Math.min(CLIP_SPEED_MAX, Math.max(CLIP_SPEED_MIN, speed));
+}
+
+// Set one clip's speed, leaving the rest alone.
+export function setClipSpeed(clips, id, speed) {
+  const next = clampClipSpeed(speed);
+  return clips.map((c) => (c.id === id ? { ...c, speed: next } : c));
+}
+
+// Move one clip's speed up or down by a step, clamped to the
+// 0.25x to 4x range. The step matches the panel slider, so the
+// agent and the slider agree on what a bit faster means.
+export function adjustClipSpeed(clips, id, delta) {
+  return clips.map((c) => {
+    if (c.id !== id) return c;
+    return { ...c, speed: clampClipSpeed(clampClipSpeed(c.speed) + delta) };
+  });
+}
+
 // Colour effects. Each clip carries its own brightness, contrast and
 // saturation, 0 to 200 percent, 100 is untouched. The preview applies
 // them with a CSS filter on the video element, the export with

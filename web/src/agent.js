@@ -10,6 +10,12 @@
 //   { kind: "cutdown", seconds }
 //   { kind: "make-vertical" } | { kind: "make-horizontal" }
 //   { kind: "speed-all", factor }
+//   { kind: "speed-clip", index, mode, value }
+// "speed this clip up", "slow clip 2 down", "speed clip 2 to 2x",
+// "set clip 2 speed to 1.5x", "make this clip faster". With no
+// number named it moves the speed one slider step (0.25x). An
+// index of -1 means the selected clip. A plain "speed it up" has
+// no clip in it and still speeds the whole thing.
 //   { kind: "split-at", seconds }
 //   { kind: "trim-to-playhead", side, index }
 // "trim this clip to the playhead" trims the selected clip, "trim
@@ -98,6 +104,25 @@ export function parseCommand(rawText, context = {}) {
   const cutFirst = text.match(/cut (?:the )?first (\d+(?:\.\d+)?)\s*(?:seconds?|secs?|s\b)/);
   if (cutFirst) {
     return { kind: "cut-first", seconds: parseFloat(cutFirst[1]) };
+  }
+
+  // One clip's speed: "speed this clip up", "slow clip 2 down",
+  // "speed clip 2 to 2x", "set clip 2 speed to 1.5x", "make this
+  // clip faster". This comes before the whole-edit speed rules,
+  // so a clip named here never reads as the whole thing. A plain
+  // "speed it up" has no clip in it and still speeds everything.
+  const clipSpeedTarget =
+    text.match(/(?:this|the selected|that) clip/) || text.match(/clip (\d+)/);
+  if (clipSpeedTarget && /(?:speed|slow|faster|slower)/.test(text)) {
+    const index = clipSpeedTarget[1]
+      ? parseInt(clipSpeedTarget[1], 10) - 1
+      : context.selectedIndex ?? -1;
+    const setTo = text.match(/(?:speed|to|at) (\d+(?:\.\d+)?)\s*x/);
+    if (setTo) {
+      return { kind: "speed-clip", index, mode: "set", value: parseFloat(setTo[1]) };
+    }
+    const down = /slow|slower|\bdown\b/.test(text);
+    return { kind: "speed-clip", index, mode: "delta", value: down ? -0.25 : 0.25 };
   }
 
   const speedUp = text.match(/speed (?:it |the (?:whole )?(?:thing|video) )?up/);
@@ -340,6 +365,7 @@ export const EXAMPLE_COMMANDS = [
   "make a 30 second cutdown",
   "make it vertical",
   "speed the whole thing up",
+  "speed this clip up",
   "split at 10 seconds",
   "trim this clip to the playhead",
   "duplicate this clip",

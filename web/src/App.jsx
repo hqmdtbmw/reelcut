@@ -4,6 +4,7 @@ import {
   CROSSFADE_MAX,
   addAudioClip,
   adjustClipEffect,
+  adjustClipSpeed,
   adjustClipVolume,
   audioFileOffset,
   audioRateAtTime,
@@ -47,6 +48,7 @@ import {
   setAudioClipVolume,
   setClipEffects,
   setClipMuted,
+  setClipSpeed,
   setClipVolume,
   setTransitionIn,
   shiftAudioClips,
@@ -1204,6 +1206,34 @@ export default function App() {
         const pipNote = pipsRef.current.length ? " The overlays moved with it." : "";
         const verb = parsed.factor >= 1 ? "Sped the whole thing up" : "Slowed the whole thing down";
         setAgentSay(`${verb} to ${parsed.factor}x. It now runs ${totalDuration(next).toFixed(1)} seconds.${audioNote}${pipNote}`);
+        return;
+      }
+      case "speed-clip": {
+        const { clip, error } = resolveCommandClip(parsed.index, "speed it up");
+        if (error) return setAgentSay(error);
+        recordHistory();
+        const next =
+          parsed.mode === "set"
+            ? setClipSpeed(clips, clip.id, parsed.value)
+            : adjustClipSpeed(clips, clip.id, parsed.value);
+        const changed = next.find((c) => c.id === clip.id);
+        setClips(next);
+        // One clip's speed moves the audio track and the overlays
+        // with it, the same way the whole-edit speed change does,
+        // so a voiceover and each overlay stay lined up with it.
+        setAudioClips((prev) => respeedAudioClips(prev, clips, next));
+        setPips((prev) => respeedPips(prev, clips, next));
+        const audioNote = audioClipsRef.current.length ? " The audio track moved with it." : "";
+        const pipNote = pipsRef.current.length ? " The overlays moved with it." : "";
+        const verb =
+          parsed.mode === "set"
+            ? `Set ${clip.name} to`
+            : parsed.value >= 0
+              ? `Sped ${clip.name} up to`
+              : `Slowed ${clip.name} down to`;
+        setAgentSay(
+          `${verb} ${changed.speed}x. It now runs ${clipDuration(changed).toFixed(1)} seconds.${audioNote}${pipNote}`,
+        );
         return;
       }
       case "split-at": {

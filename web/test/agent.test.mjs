@@ -36,6 +36,48 @@ test("speed commands", () => {
   assert.deepEqual(parseCommand("slow it down"), { kind: "speed-all", factor: 0.75 });
 });
 
+test("speed one clip", () => {
+  assert.deepEqual(parseCommand("speed this clip up", { selectedIndex: 1 }), {
+    kind: "speed-clip",
+    index: 1,
+    mode: "delta",
+    value: 0.25,
+  });
+  assert.deepEqual(parseCommand("slow clip 2 down"), {
+    kind: "speed-clip",
+    index: 1,
+    mode: "delta",
+    value: -0.25,
+  });
+  assert.deepEqual(parseCommand("speed clip 2 to 2x"), {
+    kind: "speed-clip",
+    index: 1,
+    mode: "set",
+    value: 2,
+  });
+  assert.deepEqual(parseCommand("set clip 2 speed to 1.5x"), {
+    kind: "speed-clip",
+    index: 1,
+    mode: "set",
+    value: 1.5,
+  });
+  assert.deepEqual(parseCommand("make this clip faster", { selectedIndex: 0 }), {
+    kind: "speed-clip",
+    index: 0,
+    mode: "delta",
+    value: 0.25,
+  });
+  assert.deepEqual(parseCommand("make clip 1 slower"), {
+    kind: "speed-clip",
+    index: 0,
+    mode: "delta",
+    value: -0.25,
+  });
+  // With no clip named, the whole edit still speeds up.
+  assert.deepEqual(parseCommand("speed it up"), { kind: "speed-all", factor: 1.5 });
+  assert.deepEqual(parseCommand("slow it down"), { kind: "speed-all", factor: 0.75 });
+});
+
 test("split and delete", () => {
   assert.deepEqual(parseCommand("split at 10 seconds"), { kind: "split-at", seconds: 10 });
   assert.deepEqual(parseCommand("delete clip 2"), { kind: "delete-clip", index: 1 });
