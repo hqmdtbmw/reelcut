@@ -431,6 +431,33 @@ export function deleteClip(clips, id) {
   return pruneTransitions(clips, clips.filter((c) => c.id !== id));
 }
 
+// Copy a clip and put the copy right after the original, so a
+// shot can be repeated without re-importing it. The copy keeps
+// the trim, speed, volume, mute flag, fades and colour effects,
+// and its name gets " (copy)" so the two can be told apart. The
+// join between the original and the copy is a straight cut, the
+// same as splitting a clip, and a dissolve into the clip after
+// the original stays on that clip, since it still follows a piece
+// of the same clip. The copy gets a fresh id numbered off the
+// original, so it never collides with another clip. An unknown id
+// or an empty list comes back unchanged.
+export function duplicateClip(clips, id) {
+  const idx = clips.findIndex((c) => c.id === id);
+  if (idx === -1) return clips;
+  const original = clips[idx];
+  const used = new Set(clips.map((c) => c.id));
+  const copy = {
+    ...original,
+    effects: { ...original.effects },
+    id: splitSecondId(original.id, used),
+    name: `${original.name} (copy)`,
+    transitionIn: 0,
+  };
+  const out = [...clips];
+  out.splice(idx + 1, 0, copy);
+  return pruneTransitions(clips, out);
+}
+
 export function moveClip(clips, id, newIndex) {
   const idx = clips.findIndex((c) => c.id === id);
   if (idx === -1 || newIndex < 0 || newIndex >= clips.length) return clips;

@@ -41,6 +41,19 @@ test("split and delete", () => {
   assert.deepEqual(parseCommand("delete clip 2"), { kind: "delete-clip", index: 1 });
 });
 
+test("duplicate a clip", () => {
+  assert.deepEqual(parseCommand("duplicate this clip", { selectedIndex: 1 }), {
+    kind: "duplicate-clip",
+    index: 1,
+  });
+  assert.deepEqual(parseCommand("copy this clip", { selectedIndex: 0 }), {
+    kind: "duplicate-clip",
+    index: 0,
+  });
+  assert.deepEqual(parseCommand("duplicate clip 2"), { kind: "duplicate-clip", index: 1 });
+  assert.deepEqual(parseCommand("copy clip 2"), { kind: "duplicate-clip", index: 1 });
+});
+
 test("add text with timing", () => {
   const parsed = parseCommand("add text hello world from 2 to 5");
   assert.equal(parsed.kind, "add-text");

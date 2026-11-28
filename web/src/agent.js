@@ -12,6 +12,9 @@
 //   { kind: "speed-all", factor }
 //   { kind: "split-at", seconds }
 //   { kind: "delete-clip", index }
+//   { kind: "duplicate-clip", index }
+// "duplicate this clip" and "copy clip 2" copy a clip and put
+// the copy right after it. An index of -1 means the selected clip.
 //   { kind: "add-text", text, start, end }
 //   { kind: "mute" } | { kind: "set-volume", volume }
 //   { kind: "mute-clip", index } | { kind: "unmute-clip", index }
@@ -117,6 +120,18 @@ export function parseCommand(rawText, context = {}) {
   }
   if (/delete (?:this|the) clip/.test(text)) {
     return { kind: "delete-clip", index: context.selectedIndex ?? 0 };
+  }
+
+  // "duplicate this clip", "copy this clip", "duplicate clip 2".
+  // With no clip named, the selected clip is the target, so an
+  // index of -1 means whichever clip is selected and the app
+  // sorts it out.
+  const duplicateClip = text.match(/(?:duplicate|copy) clip (\d+)/);
+  if (duplicateClip) {
+    return { kind: "duplicate-clip", index: parseInt(duplicateClip[1], 10) - 1 };
+  }
+  if (/(?:duplicate|copy) (?:this|the selected|that) clip/.test(text)) {
+    return { kind: "duplicate-clip", index: context.selectedIndex ?? -1 };
   }
 
   const addText = rawText.match(/add (?:text|title|words?)[ "“'](.+?)[ "”']?(?: from (\d+(?:\.\d+)?) ?(?:s|seconds?)? ?(?:to|-) ?(\d+(?:\.\d+)?))?\s*$/i);
@@ -308,6 +323,7 @@ export const EXAMPLE_COMMANDS = [
   "make it vertical",
   "speed the whole thing up",
   "split at 10 seconds",
+  "duplicate this clip",
   "add text hello world from 2 to 5",
   "mute it",
   "mute this clip",

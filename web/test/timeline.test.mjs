@@ -26,6 +26,7 @@ import {
   cutdownAudioClips,
   deleteClip,
   detectSilence,
+  duplicateClip,
   captionsFromWords,
   effectiveVolume,
   formatTime,
@@ -48,6 +49,7 @@ import {
   setClipEffects,
   setClipMuted,
   setClipVolume,
+  setTransitionIn,
   shiftAudioClips,
   shiftTimedItems,
   shortcutForEvent,
@@ -58,6 +60,7 @@ import {
   toggleAudioClipMuted,
   toggleClipMuted,
   totalDuration,
+  transitionDuration,
   trimClip,
   undoHistory,
 } from "../src/timeline.js";
@@ -151,6 +154,74 @@ test("delete closes the gap", () => {
   const out = deleteClip(twoClips(), "a");
   assert.equal(out.length, 1);
   assert.equal(totalDuration(out), 6);
+});
+
+test("duplicate puts a copy right after the original", () => {
+  const out = duplicateClip(twoClips(), "a");
+  assert.equal(out.length, 3);
+  assert.equal(out[0].id, "a");
+  assert.equal(out[1].id, "a-s1");
+  assert.equal(out[1].name, "a.mp4 (copy)");
+  assert.equal(out[2].id, "b");
+  assert.equal(totalDuration(out), 26);
+});
+
+test("duplicate shifts later clips later", () => {
+  const packed = packClips(duplicateClip(twoClips(), "a"));
+  assert.equal(packed[0].start, 0);
+  assert.equal(packed[1].start, 10);
+  assert.equal(packed[2].start, 20);
+  assert.equal(clipDuration(packed[1]), 10);
+});
+
+test("duplicate keeps the trim, speed, volume, mute and effects", () => {
+  const clips = twoClips();
+  const trimmed = trimClip(clips, "a", 2, 8);
+  const shaped = setClipMuted(
+    setClipEffects(setClipVolume(trimmed, "a", 0.4), "a", {
+      brightness: 120,
+      contrast: 90,
+      saturation: 150,
+    }),
+    "a",
+    true,
+  );
+  const sped = shaped.map((c) => (c.id === "a" ? { ...c, speed: 2, fadeIn: 0.5, fadeOut: 0.3 } : c));
+  const out = duplicateClip(sped, "a");
+  const copy = out[1];
+  assert.equal(copy.sourceIn, 2);
+  assert.equal(copy.sourceOut, 8);
+  assert.equal(copy.speed, 2);
+  assert.equal(copy.volume, 0.4);
+  assert.equal(copy.muted, true);
+  assert.equal(copy.fadeIn, 0.5);
+  assert.equal(copy.fadeOut, 0.3);
+  assert.deepEqual(copy.effects, { brightness: 120, contrast: 90, saturation: 150 });
+  assert.equal(copy.url, null);
+  assert.equal(copy.sourceDuration, 10);
+  // The copy is its own clip: changing its effects must not leak
+  // back onto the original.
+  copy.effects.brightness = 200;
+  assert.equal(out[0].effects.brightness, 120);
+});
+
+// Duplicating a clip keeps the dissolve into the clip after it,
+// since that clip still follows a piece of the same clip, but the
+// join between the original and the copy is a straight cut, the
+// same as splitting a clip.
+test("duplicate keeps the crossfade into the next clip", () => {
+  const clips = twoClips();
+  const withFade = setTransitionIn(clips, "b", 0.5);
+  const out = duplicateClip(withFade, "a");
+  assert.equal(out[1].transitionIn, 0);
+  assert.equal(out[2].transitionIn, 0.5);
+  assert.equal(transitionDuration(out[1], out[2]), 0.5);
+});
+
+test("duplicate with an unknown id or an empty list changes nothing", () => {
+  const clips = twoClips();
+  assert.equal(duplicateClip(clips, "nope"), clips);
+  assert.deepEqual(duplicateClip([], "a"), []);
 });
 
 // Deleting a clip moves everything else with it: the captions, the

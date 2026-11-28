@@ -24,6 +24,7 @@ import {
   cutdownAudioClips,
   deleteClip,
   detectSilence,
+  duplicateClip,
   effectiveVolume,
   followSelection,
   formatTime,
@@ -783,6 +784,21 @@ export default function App() {
     setAgentSay(`Deleted ${selected.name}.`);
   }
 
+  // Copy the selected clip and put the copy right after it, so a
+  // shot can be repeated. The copy keeps the trim, speed, volume
+  // and effects, and the selection moves to the copy so the panel
+  // shows what was just made.
+  function duplicateSelected() {
+    if (!selected) return;
+    const idx = packed.findIndex((c) => c.id === selected.id);
+    const next = duplicateClip(clips, selected.id);
+    if (next === clips) return;
+    recordHistory();
+    setClips(next);
+    setSelectedId(next[idx + 1].id);
+    setAgentSay(`Duplicated ${selected.name}. The copy sits right after it.`);
+  }
+
   function moveSelected(direction) {
     if (!selected) return;
     const idx = packed.findIndex((c) => c.id === selected.id);
@@ -1156,6 +1172,17 @@ export default function App() {
         setPips(nextPips);
         setSelectedPipId(followSelection(pipsRef.current, nextPips, selectedPipId, playhead));
         setAgentSay(`Deleted clip ${parsed.index + 1}, ${clip.name}.`);
+        return;
+      }
+      case "duplicate-clip": {
+        const { clip, error } = resolveCommandClip(parsed.index, "duplicate it");
+        if (error) return setAgentSay(error);
+        recordHistory();
+        const idx = packed.findIndex((c) => c.id === clip.id);
+        const next = duplicateClip(clips, clip.id);
+        setClips(next);
+        setSelectedId(next[idx + 1].id);
+        setAgentSay(`Duplicated ${clip.name}. The copy sits right after it.`);
         return;
       }
       case "add-text": {
@@ -2023,6 +2050,9 @@ export default function App() {
                 <div className="row">
                   <button type="button" onClick={() => updateClip(selected.id, { muted: !selected.muted })}>
                     {selected.muted ? "Unmute clip" : "Mute clip"}
+                  </button>
+                  <button type="button" onClick={duplicateSelected}>
+                    Duplicate clip
                   </button>
                 </div>
                 <label>
