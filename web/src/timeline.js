@@ -208,6 +208,28 @@ export function crossfadeAtTime(packed, time) {
   return null;
 }
 
+// How loud the clip under the playhead sounds at a point on
+// the timeline, as a share of its own volume. Outside a dissolve
+// it is full volume. Inside one it follows the picture: the clip
+// under the playhead sounds at its share of the dissolve, so the
+// outgoing clip fades from full down to half as the join nears
+// and the incoming one picks up from half to full after it. The
+// two halves meet at half volume on the join, so the level never
+// jumps, it dissolves the same way the picture does. The clips
+// sit back to back with no spare frames, so the sound of the clip
+// on the other side of the join is not there to mix in, which is
+// why the dissolve dips to half at the join instead of staying
+// flat. A clip with no dissolve at that point sounds at full.
+export function crossfadeGainAtTime(packed, time) {
+  const blend = crossfadeAtTime(packed, time);
+  if (!blend) return 1;
+  const clip = clipAtTime(packed, time);
+  if (!clip) return 1;
+  if (clip.id === blend.left.id) return 1 - blend.progress;
+  if (clip.id === blend.right.id) return blend.progress;
+  return 1;
+}
+
 // Which side of a dissolve a clip sits on, and the frozen frame
 // the other clip in the join needs. A clip on the left of the join
 // dissolves into the next clip, so the other side shows the next

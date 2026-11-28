@@ -18,6 +18,7 @@ import {
   clipFadeOpacity,
   clipFilter,
   crossfadeAtTime,
+  crossfadeGainAtTime,
   crossfadeAllStored,
   crossfadeStored,
   cutRange,
@@ -306,14 +307,18 @@ export default function App() {
       video.dataset.clip = currentClip.id;
       video.src = currentClip.url;
       video.playbackRate = currentClip.speed;
-      video.volume = effectiveVolume(currentClip);
+      video.volume = effectiveVolume(currentClip) * crossfadeGainAtTime(packed, playhead);
     }
     const want = currentClip.sourceIn + (playhead - currentClip.start) * currentClip.speed;
     if (Math.abs(video.currentTime - want) > 0.3) {
       video.currentTime = Math.min(want, currentClip.sourceOut - 0.05);
     }
     video.playbackRate = currentClip.speed;
-    video.volume = effectiveVolume(currentClip);
+    // The sound dissolves with the picture: over a join the clip
+    // under the playhead sounds at its share of the dissolve, so
+    // the outgoing clip fades out and the incoming one fades in
+    // instead of the sound cutting at the join.
+    video.volume = effectiveVolume(currentClip) * crossfadeGainAtTime(packed, playhead);
   }, [playhead, currentClip]);
 
   // Scrubbing into a dissolve while paused shows the same blend as
@@ -1520,8 +1525,9 @@ export default function App() {
     video.crossOrigin = "anonymous";
     // The second video for the dissolve: it holds the other clip
     // in a join, frozen on its first or last frame, so the export
-    // can blend the two pictures. It stays muted, the sound still
-    // cuts at the join and only the picture dissolves.
+    // can blend the two pictures. It stays muted: its sound is not
+    // in the mix, the clip gain fades the sound with the picture
+    // instead, so the dissolve covers the sound too.
     const blendVideo = document.createElement("video");
     blendVideo.muted = true;
     blendVideo.crossOrigin = "anonymous";
@@ -1673,6 +1679,14 @@ export default function App() {
         if (dissolveLeft) await readyBlendVideo(blendVideo2, dissolveLeft, dissolveLeft.sourceOut - 0.05);
         while (video.currentTime < clip.sourceOut - 0.05) {
           const t = clipStart + (video.currentTime - clip.sourceIn) / clip.speed;
+          // The sound dissolves with the picture, frame by frame:
+          // the clip gain follows the clip's share of the dissolve,
+          // so the outgoing clip fades out and the incoming one
+          // fades in instead of the sound cutting at the join. With
+          // no audio mix the video element plays its own sound, so
+          // its volume fades the same way.
+          if (mix) setExportClipVolume(mix, clip, crossfadeGainAtTime(packed, t));
+          else video.volume = effectiveVolume(clip) * crossfadeGainAtTime(packed, t);
           ctx.fillStyle = "#000";
           ctx.fillRect(0, 0, width, height);
           const vw = video.videoWidth || width;

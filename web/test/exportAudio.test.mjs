@@ -228,6 +228,35 @@ test("the clip gain follows each clip as the export plays", async () => {
   setExportClipVolume(null, quiet);
 });
 
+test("the clip gain scales with the dissolve share", async () => {
+  const ctx = new FakeAudioContext();
+  const first = makeClip("a", "a.mp4", null, 10);
+  first.volume = 0.8;
+  const mix = await buildExportAudio({
+    createAudioContext: () => ctx,
+    video: {},
+    music: null,
+    firstClip: first,
+  });
+  assert.equal(mix.clipGain.gain.value, 0.8);
+  // Halfway through a dissolve the clip sounds at half its volume.
+  setExportClipVolume(mix, first, 0.5);
+  assert.equal(mix.clipGain.gain.value, 0.4);
+  // At the start of the window the scale is 1, so nothing changes.
+  setExportClipVolume(mix, first, 1);
+  assert.equal(mix.clipGain.gain.value, 0.8);
+  // A muted clip stays silent whatever the scale says.
+  const muted = makeClip("b", "b.mp4", null, 6);
+  muted.volume = 0.9;
+  muted.muted = true;
+  setExportClipVolume(mix, muted, 0.5);
+  assert.equal(mix.clipGain.gain.value, 0);
+  // No scale means full volume, the way the old callers use it.
+  setExportClipVolume(mix, first);
+  assert.equal(mix.clipGain.gain.value, 0.8);
+  setExportClipVolume(null, first, 0.5);
+});
+
 test("stopping the export stops the music and closes the context", async () => {
   const ctx = new FakeAudioContext();
   const mix = await buildExportAudio({

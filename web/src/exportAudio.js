@@ -160,9 +160,13 @@ export async function buildExportAudio({ createAudioContext, video, music, first
 
 // Set the clip gain for the clip now playing in the export, so each
 // clip comes out at its own volume and a muted clip stays silent.
-export function setExportClipVolume(mix, clip) {
+// The optional scale fades the sound with the picture over a
+// dissolve: pass the clip's share of the dissolve and the outgoing
+// clip fades out while the incoming one fades in, instead of the
+// sound cutting at the join. With no scale the clip plays at full.
+export function setExportClipVolume(mix, clip, scale = 1) {
   if (mix && mix.clipGain) {
-    mix.clipGain.gain.value = effectiveVolume(clip);
+    mix.clipGain.gain.value = effectiveVolume(clip) * scale;
   }
 }
 

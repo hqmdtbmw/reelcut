@@ -10,6 +10,7 @@ import {
   clipFadeOpacity,
   crossfadeAllStored,
   crossfadeAtTime,
+  crossfadeGainAtTime,
   crossfadeStored,
   cutRange,
   deleteClip,
@@ -86,6 +87,33 @@ test("a crossfade window sits centred on the join", () => {
   assert.equal(crossfadeAtTime(packClips(twoClips()), 10), null);
   // One clip has no join at all.
   assert.equal(crossfadeAtTime(packClips([makeClip("a", "a.mp4", null, 10)]), 5), null);
+});
+
+test("the sound dissolves with the picture over a join", () => {
+  const clips = setTransitionIn(twoClips(), "b", 1);
+  const packed = packClips(clips);
+  // Outside the dissolve window the sound is full.
+  assert.equal(crossfadeGainAtTime(packed, 5), 1);
+  assert.equal(crossfadeGainAtTime(packed, 15), 1);
+  // The window runs 9.5 to 10.5. The outgoing clip fades from
+  // full down to half as the join nears.
+  assert.equal(crossfadeGainAtTime(packed, 9.5), 1);
+  assert.equal(crossfadeGainAtTime(packed, 9.75), 0.75);
+  // On the join the two halves meet at half volume, so the level
+  // never jumps when the clip under the playhead changes.
+  assert.equal(crossfadeGainAtTime(packed, 10), 0.5);
+  // The incoming clip picks up from half to full after the join.
+  assert.equal(crossfadeGainAtTime(packed, 10.25), 0.75);
+  assert.ok(crossfadeGainAtTime(packed, 10.49) > 0.9);
+  // No crossfade set means full sound everywhere, even on a join.
+  assert.equal(crossfadeGainAtTime(packClips(twoClips()), 10), 1);
+  // A clip with a dissolve on both sides fades out of the first
+  // join and into the second one, the same way its picture does.
+  const three = setAllTransitionsIn(threeClips(), 1);
+  const packedThree = packClips(three);
+  assert.equal(crossfadeGainAtTime(packedThree, 10.25), 0.75);
+  assert.equal(crossfadeGainAtTime(packedThree, 19.75), 0.75);
+  assert.equal(crossfadeGainAtTime(packedThree, 20), 0.5);
 });
 
 test("each side of a dissolve needs its own frozen frame", () => {
