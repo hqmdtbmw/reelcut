@@ -76,6 +76,7 @@ import {
 import { EXAMPLE_COMMANDS, clampSeek, parseCommand } from "./agent.js";
 import { PROJECT_STORAGE_KEY, matchProjectFiles, parseProject, serialiseProject } from "./project.js";
 import { DEFAULT_EXPORT_SIZE, exportBitrate, exportDimensions } from "./exportSize.js";
+import { drawCovered, drawFrameOverlays, frameFilename, seekVideoTo } from "./frameCapture.js";
 import { exportProgressLine, exportProgressPercent } from "./exportProgress.js";
 import { buildExportAudio, setExportClipVolume, stopExportAudio } from "./exportAudio.js";
 import {
@@ -1915,6 +1916,9 @@ export default function App() {
         );
         return;
       }
+      case "save-frame":
+        saveFrame();
+        return;
       default:
         setAgentSay(`I did not understand "${text}". Try one of these: ${EXAMPLE_COMMANDS.slice(0, 4).join(", ")}.`);
     }
@@ -1926,6 +1930,105 @@ export default function App() {
   // leaves it exactly as it was.
   function cancelExport() {
     exportCancelRef.current = true;
+  }
+
+  // Save the frame under the playhead as a PNG, at the export
+  // size, with the text, captions, colour effects and picture in
+  // picture on it, the same way the export draws them. It pauses
+  // the preview first, so the frame holds still while it is
+  // drawn, and waits for each video to land on its frame. Saving
+  // a frame is not an edit, so it never touches undo.
+  async function saveFrame() {
+    if (!packed.length) {
+      setAgentSay("Import a video first, then save a frame.");
+      return;
+    }
+    const clip = clipAtTime(packed, playhead);
+    if (!clip || !clip.url) {
+      setAgentSay("Pick the missing files again first, then save a frame. The clip under the playhead has no video yet.");
+      return;
+    }
+    setPlaying(false);
+    const video = videoRef.current;
+    if (!video || video.readyState < 2) {
+      setAgentSay("The frame is not ready yet, give it a second and try again.");
+      return;
+    }
+    video.pause();
+    const t = playhead;
+    const { width, height } = exportDimensions(vertical, exportSize);
+    // Land the main video on the exact frame at the playhead.
+    const want = clip.sourceIn + (t - clip.start) * clip.speed;
+    await seekVideoTo(video, Math.min(want, clip.sourceOut - 0.05));
+    // A dissolve shows two pictures, so land the other side too.
+    const blend = crossfadeAtTime(packed, t);
+    let blendEl = null;
+    let other = null;
+    if (blend) {
+      other = blendOtherClip(clip, blend, t);
+      if (other) {
+        blendEl = other.side === "left" ? transitionVideoRef.current : transitionVideo2Ref.current;
+        if (blendEl) {
+          blendEl.pause();
+          await seekVideoTo(blendEl, Math.max(0, other.sourceTime));
+        }
+      }
+    }
+    // Land each picture in picture on its frame too.
+    for (const pip of pips) {
+      if (t < pip.start || t >= pip.start + pip.duration) continue;
+      const el = pipVideoElsRef.current.get(pip.id);
+      if (!el) continue;
+      el.pause();
+      const fileDuration = Number.isFinite(el.duration) && el.duration > 0 ? el.duration : undefined;
+      const offset = pipFileOffset(pip, t, fileDuration, packed);
+      await seekVideoTo(el, fileDuration ? Math.min(offset, Math.max(0, fileDuration - 0.05)) : offset);
+    }
+    if (video.readyState < 2) {
+      setAgentSay("The frame is not ready yet, give it a second and try again.");
+      return;
+    }
+    const canvas = document.createElement("canvas");
+    canvas.width = width;
+    canvas.height = height;
+    const ctx = canvas.getContext("2d");
+    ctx.fillStyle = "#000";
+    ctx.fillRect(0, 0, width, height);
+    let alpha = clipFadeOpacity(clip, t);
+    if (blend && other && blendEl) {
+      const p = blend.progress;
+      ctx.globalAlpha = clip.id === blend.left.id ? p : 1 - p;
+      ctx.filter = clipFilter(other.other);
+      drawCovered(ctx, blendEl, width, height);
+      ctx.filter = "none";
+      alpha = alpha * (clip.id === blend.left.id ? 1 - p : p);
+    }
+    ctx.globalAlpha = alpha;
+    ctx.filter = clipFilter(clip);
+    drawCovered(ctx, video, width, height);
+    ctx.filter = "none";
+    ctx.globalAlpha = 1;
+    drawFrameOverlays(ctx, overlays, captions, t, width, height);
+    for (const pip of pips) {
+      if (t < pip.start || t >= pip.start + pip.duration) continue;
+      const el = pipVideoElsRef.current.get(pip.id);
+      if (!el) continue;
+      const rect = pipRect(pip, width, height);
+      ctx.drawImage(el, rect.x, rect.y, rect.width, rect.height);
+    }
+    const name = frameFilename(t);
+    const blob = await new Promise((resolve) => canvas.toBlob(resolve, "image/png"));
+    if (!blob) {
+      setAgentSay("I could not save that frame, try again.");
+      return;
+    }
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement("a");
+    a.href = url;
+    a.download = name;
+    a.click();
+    setTimeout(() => URL.revokeObjectURL(url), 60_000);
+    setAgentSay(`Saved this frame as ${name}.`);
   }
 
   async function exportVideo() {
@@ -2141,11 +2244,6 @@ export default function App() {
           else video.volume = effectiveVolume(clip) * crossfadeGainAtTime(packed, t);
           ctx.fillStyle = "#000";
           ctx.fillRect(0, 0, width, height);
-          const vw = video.videoWidth || width;
-          const vh = video.videoHeight || height;
-          const scale = Math.max(width / vw, height / vh);
-          const dw = vw * scale;
-          const dh = vh * scale;
           // The dissolve over a join: draw the other clip in the
           // join first, playing live through the window, then this
           // clip over it at its share of the dissolve. The other
@@ -2173,15 +2271,10 @@ export default function App() {
             }
             if (blendEl.paused) blendEl.play().catch(() => {});
             if (!idleEl.paused) idleEl.pause();
-            const ow = blendEl.videoWidth || width;
-            const oh = blendEl.videoHeight || height;
-            const oscale = Math.max(width / ow, height / oh);
-            const odw = ow * oscale;
-            const odh = oh * oscale;
             const p = blend.progress;
             ctx.globalAlpha = clip.id === blend.left.id ? p : 1 - p;
             ctx.filter = clipFilter(other.other);
-            ctx.drawImage(blendEl, (width - odw) / 2, (height - odh) / 2, odw, odh);
+            drawCovered(ctx, blendEl, width, height);
             ctx.filter = "none";
             alpha = alpha * (clip.id === blend.left.id ? 1 - p : p);
           } else {
@@ -2192,29 +2285,10 @@ export default function App() {
           }
           ctx.globalAlpha = alpha;
           ctx.filter = clipFilter(clip);
-          ctx.drawImage(video, (width - dw) / 2, (height - dh) / 2, dw, dh);
+          drawCovered(ctx, video, width, height);
           ctx.filter = "none";
           ctx.globalAlpha = 1;
-          for (const o of overlays) {
-            if (t < o.start || t >= o.end) continue;
-            ctx.font = `700 ${Math.round(o.size * (height / 1080))}px Inter, system-ui, sans-serif`;
-            ctx.textAlign = "center";
-            ctx.fillStyle = "#fff";
-            ctx.shadowColor = "rgba(0,0,0,0.8)";
-            ctx.shadowBlur = 6;
-            ctx.fillText(o.text, o.x * width, o.y * height);
-            ctx.shadowBlur = 0;
-          }
-          const cap = captions.find((c) => t >= c.start && t < c.end);
-          if (cap) {
-            ctx.font = `400 ${Math.round(36 * (height / 1080))}px Inter, system-ui, sans-serif`;
-            ctx.textAlign = "center";
-            const tw = ctx.measureText(cap.text).width;
-            ctx.fillStyle = "rgba(0,0,0,0.75)";
-            ctx.fillRect(width / 2 - tw / 2 - 14, height * 0.88, tw + 28, 52);
-            ctx.fillStyle = "#fff";
-            ctx.fillText(cap.text, width / 2, height * 0.88 + 36);
-          }
+          drawFrameOverlays(ctx, overlays, captions, t, width, height);
           // Draw each picture in picture frame on top, when the
           // overlay is on screen at this point in the edit. If
           // one drifted from where it should be, seek it back,
@@ -2491,6 +2565,9 @@ export default function App() {
             </fieldset>
             <button type="button" className="primary" onClick={exportVideo} disabled={!clips.length || exportProgress !== null}>
               {exportProgress !== null ? `Exporting ${exportProgress}%` : "Export video"}
+            </button>
+            <button type="button" onClick={saveFrame} disabled={!clips.length || exportProgress !== null}>
+              Save this frame
             </button>
           </div>
           {exportProgress !== null && (

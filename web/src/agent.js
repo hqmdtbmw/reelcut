@@ -85,6 +85,10 @@
 // "add picture in picture" opens the file picker, since the app
 // needs a video file to use as the overlay. "move the picture in
 // picture to the top left" takes one of the four corners.
+//   { kind: "save-frame" }
+// "save this frame", "download this frame as a picture", "save
+// this frame as a png". Saving a frame is not an edit, so the app
+// does not record it in the undo history.
 //   { kind: "unknown", text }
 //
 // context is { clipCount, duration } so the parser can sanity check
@@ -123,6 +127,13 @@ export const captionTiming = overlayTiming;
 export function parseCommand(rawText, context = {}) {
   const text = rawText.trim().toLowerCase();
   if (!text) return { kind: "unknown", text: rawText };
+
+  // "save this frame", "download this frame as a picture",
+  // "save this frame as a png". This comes first, so "save" never
+  // reads as some other verb further down.
+  if (/(?:save|download)(?: this| the| a)? frame/.test(text)) {
+    return { kind: "save-frame" };
+  }
 
   if (/silence/.test(text) && /remov|cut|delete|drop|get rid/.test(text)) {
     return { kind: "remove-silences" };
@@ -559,4 +570,5 @@ export const EXAMPLE_COMMANDS = [
   "make it brighter",
   "add music",
   "add picture in picture",
+  "save this frame",
 ];

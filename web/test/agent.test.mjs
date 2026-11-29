@@ -517,3 +517,10 @@ test("audio track commands do not read as clip commands", () => {
   assert.notEqual(parseCommand("mute the audio track").kind, "mute-clip");
   assert.notEqual(parseCommand("set the audio track volume to 50%").kind, "set-volume");
 });
+
+test("save this frame", () => {
+  assert.deepEqual(parseCommand("save this frame"), { kind: "save-frame" });
+  assert.deepEqual(parseCommand("download this frame as a picture"), { kind: "save-frame" });
+  assert.deepEqual(parseCommand("save this frame as a png"), { kind: "save-frame" });
+  assert.deepEqual(parseCommand("save the frame"), { kind: "save-frame" });
+});
