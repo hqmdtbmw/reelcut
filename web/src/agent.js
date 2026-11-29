@@ -6,6 +6,13 @@
 //   { kind: "remove-silences" }
 //   { kind: "cut-boring-parts" }
 //   { kind: "add-captions" }
+//   { kind: "add-caption", text, start, end }
+// "add a caption hello there" drops one caption at the playhead,
+// lasting 2.5 seconds, the same length as a dictated one. "add a
+// caption hello there from 2 to 5" names the time instead, and
+// "add a caption hello there for 4 seconds" names the length.
+// The timing never runs past the end of the edit and is never
+// shorter than half a second.
 //   { kind: "cut-first", seconds }
 //   { kind: "cutdown", seconds }
 //   { kind: "make-vertical" } | { kind: "make-horizontal" }
@@ -90,6 +97,20 @@ export function clampSeek(seconds, duration) {
   return Math.max(0, Math.min(duration, seconds));
 }
 
+// Work out where a caption lands: at the time named, or at the
+// playhead, lasting 2.5 seconds unless told otherwise, never
+// running past the end of the edit and never shorter than half
+// a second. A playhead parked at the very end still gets a
+// caption, pulled back just enough to fit.
+export function captionTiming({ start, end, playhead = 0, duration = 0 }) {
+  const wanted = Math.max(0, start ?? playhead);
+  const latestStart = duration > 0 ? Math.max(0, duration - 0.5) : wanted;
+  const at = Math.min(wanted, latestStart);
+  let to = end ?? at + 2.5;
+  if (duration > 0) to = Math.min(to, duration);
+  return { start: at, end: Math.max(to, at + 0.5) };
+}
+
 export function parseCommand(rawText, context = {}) {
   const text = rawText.trim().toLowerCase();
   if (!text) return { kind: "unknown", text: rawText };
@@ -102,6 +123,36 @@ export function parseCommand(rawText, context = {}) {
   // "cut out the dead air", "tighten it up".
   if (/boring|dead air|tighten/.test(text) && /cut|remov|drop|get rid|tighten/.test(text)) {
     return { kind: "cut-boring-parts" };
+  }
+
+  // "add a caption hello there", "add caption 'hello there'
+  // from 2 to 5", "add a caption hello there for 4 seconds".
+  // This comes before the plain "add captions" rule below, so a
+  // caption with words in it never starts the dictation instead.
+  // The quoted text form mirrors add-text.
+  const addCaption = rawText.match(
+    /add (?:a )?caption[ "“'](.+?)[ "”']?(?: from (\d+(?:\.\d+)?) ?(?:s|seconds?)? ?(?:to|-) ?(\d+(?:\.\d+)?) ?(?:s|seconds?)?)?(?: for (\d+(?:\.\d+)?) ?(?:s|seconds?)?)?\s*$/i,
+  );
+  if (addCaption) {
+    const start = addCaption[2] ? parseFloat(addCaption[2]) : context.playhead ?? 0;
+    const end = addCaption[3]
+      ? parseFloat(addCaption[3])
+      : addCaption[4]
+        ? start + parseFloat(addCaption[4])
+        : null;
+    const timing = captionTiming({
+      start,
+      end,
+      playhead: context.playhead ?? 0,
+      duration: context.duration ?? 0,
+    });
+    return {
+      kind: "add-caption",
+      // The match keeps an opening quote in the text, so strip
+      // a matching pair of quotes off the ends.
+      text: addCaption[1].trim().replace(/^["“']|["”']$/g, ""),
+      ...timing,
+    };
   }
 
   if (/caption/.test(text) && /add|generate|create|transcri/.test(text)) {
@@ -460,6 +511,7 @@ export const EXAMPLE_COMMANDS = [
   "remove the silences",
   "cut the boring parts",
   "add captions",
+  "add a caption hello there",
   "cut the first 5 seconds",
   "make a 30 second cutdown",
   "make it vertical",

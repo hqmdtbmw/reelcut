@@ -1400,6 +1400,7 @@ export default function App() {
     const parsed = parseCommand(text, {
       clipCount: clips.length,
       duration: total,
+      playhead: playheadRef.current,
       selectedIndex: packed.findIndex((c) => c.id === selectedId),
     });
     switch (parsed.kind) {
@@ -1412,6 +1413,15 @@ export default function App() {
       case "add-captions":
         addCaptions();
         return;
+      case "add-caption": {
+        if (!clips.length) return setAgentSay("Import a video first.");
+        recordHistory();
+        setCaptions((prev) => [...prev, { text: parsed.text, start: parsed.start, end: parsed.end }]);
+        setAgentSay(
+          `Added "${parsed.text}" at ${formatTime(parsed.start)}, for ${(parsed.end - parsed.start).toFixed(1)} seconds.`,
+        );
+        return;
+      }
       case "cut-first": {
         if (!clips.length) return setAgentSay("Import a video first.");
         const seconds = Math.min(parsed.seconds, total);
@@ -3191,7 +3201,8 @@ export default function App() {
           <div className="panel">
             <h2>Captions</h2>
             <p className="hint">
-              Type captions here, or tell the agent "add captions" and it will listen while the video plays (Chrome only).
+              Type captions here, or tell the agent "add captions" and it will listen while the video plays (Chrome only), or
+              "add a caption hello there" to drop one at the playhead.
             </p>
             <label>
               Caption

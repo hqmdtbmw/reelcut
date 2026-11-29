@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { clampSeek, parseCommand } from "../src/agent.js";
+import { captionTiming, clampSeek, parseCommand } from "../src/agent.js";
 
 test("remove the silences", () => {
   assert.deepEqual(parseCommand("remove the silences"), { kind: "remove-silences" });
@@ -9,6 +9,64 @@ test("remove the silences", () => {
 
 test("add captions", () => {
   assert.deepEqual(parseCommand("add captions"), { kind: "add-captions" });
+});
+
+test("add a caption at the playhead", () => {
+  assert.deepEqual(parseCommand("add a caption hello there", { playhead: 4, duration: 60 }), {
+    kind: "add-caption",
+    text: "hello there",
+    start: 4,
+    end: 6.5,
+  });
+  assert.deepEqual(parseCommand("add caption 'hello there'", { playhead: 4, duration: 60 }), {
+    kind: "add-caption",
+    text: "hello there",
+    start: 4,
+    end: 6.5,
+  });
+  assert.deepEqual(parseCommand('add a caption "hello there" for 4 seconds', { playhead: 4, duration: 60 }), {
+    kind: "add-caption",
+    text: "hello there",
+    start: 4,
+    end: 8,
+  });
+  assert.deepEqual(parseCommand("add a caption hello there from 2 to 5", { playhead: 4, duration: 60 }), {
+    kind: "add-caption",
+    text: "hello there",
+    start: 2,
+    end: 5,
+  });
+  assert.deepEqual(parseCommand("add a caption hello there from 2s to 5s", { playhead: 4, duration: 60 }), {
+    kind: "add-caption",
+    text: "hello there",
+    start: 2,
+    end: 5,
+  });
+  // No playhead given, it starts at zero. A bare "add captions"
+  // still starts the dictation, and "add a caption" with no
+  // words in it does the same.
+  assert.deepEqual(parseCommand("add a caption hello there"), {
+    kind: "add-caption",
+    text: "hello there",
+    start: 0,
+    end: 2.5,
+  });
+  assert.deepEqual(parseCommand("add a caption"), { kind: "add-captions" });
+});
+
+test("caption timing stays inside the edit", () => {
+  // A caption near the end is cut short, never past it.
+  assert.deepEqual(captionTiming({ playhead: 58.8, duration: 60 }), { start: 58.8, end: 60 });
+  // A playhead parked at the very end still gets a caption,
+  // pulled back just enough to fit.
+  assert.deepEqual(captionTiming({ playhead: 60, duration: 60 }), { start: 59.5, end: 60 });
+  // A named time past the end is pulled back too.
+  assert.deepEqual(captionTiming({ start: 70, duration: 60 }), { start: 59.5, end: 60 });
+  // A named end before the start still lasts half a second.
+  assert.deepEqual(captionTiming({ start: 5, end: 4, duration: 60 }), { start: 5, end: 5.5 });
+  // With no edit length known, nothing is clamped.
+  assert.deepEqual(captionTiming({ playhead: 10 }), { start: 10, end: 12.5 });
+  assert.deepEqual(captionTiming({ start: 2, end: 5 }), { start: 2, end: 5 });
 });
 
 test("cut the first seconds", () => {
