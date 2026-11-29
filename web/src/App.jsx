@@ -66,7 +66,7 @@ import {
   trimClipToPlayhead,
   undoHistory,
 } from "./timeline.js";
-import { EXAMPLE_COMMANDS, parseCommand } from "./agent.js";
+import { EXAMPLE_COMMANDS, clampSeek, parseCommand } from "./agent.js";
 import { buildExportAudio, setExportClipVolume, stopExportAudio } from "./exportAudio.js";
 import {
   PIP_POSITIONS,
@@ -617,7 +617,7 @@ export default function App() {
   }, []);
 
   function seek(time) {
-    const t = Math.max(0, Math.min(total, time));
+    const t = clampSeek(time, total);
     setPlayhead(t);
     if (videoRef.current) videoRef.current.style.opacity = "1";
     const audio = musicAudioRef.current;
@@ -1300,6 +1300,41 @@ export default function App() {
         setPips(nextPips);
         setSelectedPipId(followSelection(pipsRef.current, nextPips, selectedPipId, parsed.seconds));
         setAgentSay(`Split ${clip.name} at ${formatTime(parsed.seconds)}.`);
+        return;
+      }
+      case "seek": {
+        if (!clips.length) return setAgentSay("Import a video first.");
+        const target = parsed.to === "end" ? total : parsed.to === "start" ? 0 : parsed.seconds;
+        const t = clampSeek(target, total);
+        seek(t);
+        if (parsed.to === "end") {
+          setAgentSay("Jumped to the end.");
+          return;
+        }
+        if (parsed.to === "start") {
+          setAgentSay("Jumped to the start.");
+          return;
+        }
+        if (target > total) {
+          setAgentSay("That is past the end, so I went to the end.");
+          return;
+        }
+        const whole = Math.round(t);
+        const label =
+          whole < 60
+            ? `${whole} seconds`
+            : whole % 60 === 0
+              ? `${whole / 60} minutes`
+              : `${Math.floor(whole / 60)} minutes ${whole % 60} seconds`;
+        setAgentSay(`Jumped to ${label}.`);
+        return;
+      }
+      case "seek-clip": {
+        const { clip, error } = resolveCommandClip(parsed.index, "jump to it");
+        if (error) return setAgentSay(error);
+        const target = parsed.edge === "end" ? clip.start + clipDuration(clip) : clip.start;
+        seek(target);
+        setAgentSay(`Jumped to the ${parsed.edge} of ${clip.name}.`);
         return;
       }
       case "trim-to-playhead": {

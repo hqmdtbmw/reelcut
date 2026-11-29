@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { parseCommand } from "../src/agent.js";
+import { clampSeek, parseCommand } from "../src/agent.js";
 
 test("remove the silences", () => {
   assert.deepEqual(parseCommand("remove the silences"), { kind: "remove-silences" });
@@ -76,6 +76,42 @@ test("speed one clip", () => {
   // With no clip named, the whole edit still speeds up.
   assert.deepEqual(parseCommand("speed it up"), { kind: "speed-all", factor: 1.5 });
   assert.deepEqual(parseCommand("slow it down"), { kind: "speed-all", factor: 0.75 });
+});
+
+test("jump to a time", () => {
+  assert.deepEqual(parseCommand("go to 30 seconds"), { kind: "seek", seconds: 30 });
+  assert.deepEqual(parseCommand("jump to 1 minute"), { kind: "seek", seconds: 60 });
+  assert.deepEqual(parseCommand("go to 2 minutes 30 seconds"), { kind: "seek", seconds: 150 });
+  assert.deepEqual(parseCommand("go to 90"), { kind: "seek", seconds: 90 });
+  assert.deepEqual(parseCommand("go to 2.5 seconds"), { kind: "seek", seconds: 2.5 });
+  assert.deepEqual(parseCommand("go to the start"), { kind: "seek", to: "start" });
+  assert.deepEqual(parseCommand("go to the beginning"), { kind: "seek", to: "start" });
+  assert.deepEqual(parseCommand("jump to the end"), { kind: "seek", to: "end" });
+  assert.deepEqual(parseCommand("skip to 45 seconds"), { kind: "seek", seconds: 45 });
+  assert.deepEqual(parseCommand("go to the start of this clip", { selectedIndex: 1 }), {
+    kind: "seek-clip",
+    index: 1,
+    edge: "start",
+  });
+  assert.deepEqual(parseCommand("go to the end of clip 2"), { kind: "seek-clip", index: 1, edge: "end" });
+  assert.deepEqual(parseCommand("go to the end of the selected clip", { selectedIndex: 0 }), {
+    kind: "seek-clip",
+    index: 0,
+    edge: "end",
+  });
+  // A time past the end still parses, the app clamps it to the end.
+  assert.deepEqual(parseCommand("go to 999 seconds"), { kind: "seek", seconds: 999 });
+  // Unknown phrasing stays unknown.
+  assert.equal(parseCommand("go somewhere nice").kind, "unknown");
+  assert.equal(parseCommand("jump around").kind, "unknown");
+});
+
+test("clamping a seek to the timeline", () => {
+  assert.equal(clampSeek(999, 60), 60);
+  assert.equal(clampSeek(30, 60), 30);
+  assert.equal(clampSeek(-5, 60), 0);
+  assert.equal(clampSeek(10, 0), 0);
+  assert.equal(clampSeek(60, 60), 60);
 });
 
 test("split and delete", () => {

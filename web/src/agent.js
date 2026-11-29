@@ -17,6 +17,17 @@
 // index of -1 means the selected clip. A plain "speed it up" has
 // no clip in it and still speeds the whole thing.
 //   { kind: "split-at", seconds }
+//   { kind: "seek", seconds } | { kind: "seek", to }
+//   { kind: "seek-clip", index, edge }
+// "go to 30 seconds", "jump to 1 minute", "go to 2 minutes
+// 30 seconds", "go to the start", "go to the end". "to" is
+// "start" or "end" for the named ends, otherwise seconds is
+// the time to jump to. "go to the start of this clip" jumps
+// to the start of the selected clip, or "clip 2" when one is
+// named, and "end" jumps to the end of it. An index of -1
+// means the selected clip. A seek is not an edit, so the app
+// does not record it in the undo history, and a time past the
+// end clamps to the end instead of breaking anything.
 //   { kind: "trim-to-playhead", side, index }
 // "trim this clip to the playhead" trims the selected clip, "trim
 // the end of clip 2 to the playhead" names one. With no side named
@@ -69,6 +80,14 @@
 function num(text) {
   const m = text.match(/(\d+(?:\.\d+)?)/);
   return m ? parseFloat(m[1]) : null;
+}
+
+// Clamp a seek target to the timeline, so asking for a time past
+// the end lands on the end instead of breaking anything. A
+// timeline with no length yet has nowhere to go.
+export function clampSeek(seconds, duration) {
+  if (!duration || duration <= 0) return 0;
+  return Math.max(0, Math.min(duration, seconds));
 }
 
 export function parseCommand(rawText, context = {}) {
@@ -146,6 +165,39 @@ export function parseCommand(rawText, context = {}) {
   const splitAt = text.match(/split (?:at|around) (\d+(?:\.\d+)?)\s*(?:seconds?|secs?|s\b)?/);
   if (splitAt) {
     return { kind: "split-at", seconds: parseFloat(splitAt[1]) };
+  }
+
+  // Jumping to a time: "go to 30 seconds", "jump to 1 minute",
+  // "go to 2 minutes 30 seconds", "go to the start", "go to the
+  // end". "go to the start of this clip" and "go to the end of
+  // clip 2" jump to the edge of one clip instead. A bare number
+  // reads as seconds. This comes after the split rule, so
+  // "split at 10 seconds" never reads as a jump.
+  const seekClip = text.match(
+    /(?:go|jump|skip) to the (start|beginning|end) of (?:(?:this|the selected|that) clip|clip (\d+))/,
+  );
+  if (seekClip) {
+    return {
+      kind: "seek-clip",
+      index: seekClip[2] ? parseInt(seekClip[2], 10) - 1 : context.selectedIndex ?? -1,
+      edge: seekClip[1] === "end" ? "end" : "start",
+    };
+  }
+  const seekEdge = text.match(/(?:go|jump|skip) to the (start|beginning|end)\b/);
+  if (seekEdge) {
+    return seekEdge[1] === "end" ? { kind: "seek", to: "end" } : { kind: "seek", to: "start" };
+  }
+  const seekTime = text.match(
+    /(?:go|jump|skip) to (?:(\d+(?:\.\d+)?)\s*(?:minutes?|mins?|m)\s*)?(?:(\d+(?:\.\d+)?)\s*(?:seconds?|secs?|s)\b)?/,
+  );
+  if (seekTime && (seekTime[1] !== undefined || seekTime[2] !== undefined)) {
+    const minutes = seekTime[1] ? parseFloat(seekTime[1]) : 0;
+    const seconds = seekTime[2] ? parseFloat(seekTime[2]) : 0;
+    return { kind: "seek", seconds: minutes * 60 + seconds };
+  }
+  const seekBare = text.match(/(?:go|jump|skip) to (\d+(?:\.\d+)?)\s*$/);
+  if (seekBare) {
+    return { kind: "seek", seconds: parseFloat(seekBare[1]) };
   }
 
   // "trim this clip to the playhead", "trim the start of this clip
@@ -414,6 +466,7 @@ export const EXAMPLE_COMMANDS = [
   "speed the whole thing up",
   "speed this clip up",
   "split at 10 seconds",
+  "go to 30 seconds",
   "trim this clip to the playhead",
   "duplicate this clip",
   "move this clip left",
