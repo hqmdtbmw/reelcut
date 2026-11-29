@@ -49,6 +49,12 @@
 // second clip right". "to" is "left", "right", "front" or "end".
 // An index of -1 means the selected clip.
 //   { kind: "add-text", text, start, end }
+// "add text hello there" drops the words at the playhead,
+// lasting 2.5 seconds, the same length as a dictated caption.
+// "add text hello there from 2 to 5" names the time instead,
+// and "add text hello there for 4 seconds" names the length.
+// The timing never runs past the end of the edit and is never
+// shorter than half a second.
 //   { kind: "mute" } | { kind: "set-volume", volume }
 //   { kind: "mute-clip", index } | { kind: "unmute-clip", index }
 //   { kind: "set-clip-volume", volume, index }
@@ -97,12 +103,12 @@ export function clampSeek(seconds, duration) {
   return Math.max(0, Math.min(duration, seconds));
 }
 
-// Work out where a caption lands: at the time named, or at the
-// playhead, lasting 2.5 seconds unless told otherwise, never
-// running past the end of the edit and never shorter than half
-// a second. A playhead parked at the very end still gets a
-// caption, pulled back just enough to fit.
-export function captionTiming({ start, end, playhead = 0, duration = 0 }) {
+// Work out where a caption or a text overlay lands: at the
+// time named, or at the playhead, lasting 2.5 seconds unless
+// told otherwise, never running past the end of the edit and
+// never shorter than half a second. A playhead parked at the
+// very end still gets one, pulled back just enough to fit.
+export function overlayTiming({ start, end, playhead = 0, duration = 0 }) {
   const wanted = Math.max(0, start ?? playhead);
   const latestStart = duration > 0 ? Math.max(0, duration - 0.5) : wanted;
   const at = Math.min(wanted, latestStart);
@@ -110,6 +116,9 @@ export function captionTiming({ start, end, playhead = 0, duration = 0 }) {
   if (duration > 0) to = Math.min(to, duration);
   return { start: at, end: Math.max(to, at + 0.5) };
 }
+
+// Older name, kept so existing imports keep working.
+export const captionTiming = overlayTiming;
 
 export function parseCommand(rawText, context = {}) {
   const text = rawText.trim().toLowerCase();
@@ -140,7 +149,7 @@ export function parseCommand(rawText, context = {}) {
       : addCaption[4]
         ? start + parseFloat(addCaption[4])
         : null;
-    const timing = captionTiming({
+    const timing = overlayTiming({
       start,
       end,
       playhead: context.playhead ?? 0,
@@ -327,13 +336,32 @@ export function parseCommand(rawText, context = {}) {
     }
   }
 
-  const addText = rawText.match(/add (?:text|title|words?)[ "“'](.+?)[ "”']?(?: from (\d+(?:\.\d+)?) ?(?:s|seconds?)? ?(?:to|-) ?(\d+(?:\.\d+)?))?\s*$/i);
+  // "add text hello there", "add text 'hello there' from 2 to
+  // 5", "add text hello there for 4 seconds". Same shapes as
+  // add-caption, so the words land at the playhead unless a
+  // time or a length is named.
+  const addText = rawText.match(
+    /add (?:text|title|words?)[ "“'](.+?)[ "”']?(?: from (\d+(?:\.\d+)?) ?(?:s|seconds?)? ?(?:to|-) ?(\d+(?:\.\d+)?) ?(?:s|seconds?)?)?(?: for (\d+(?:\.\d+)?) ?(?:s|seconds?)?)?\s*$/i,
+  );
   if (addText) {
+    const start = addText[2] ? parseFloat(addText[2]) : context.playhead ?? 0;
+    const end = addText[3]
+      ? parseFloat(addText[3])
+      : addText[4]
+        ? start + parseFloat(addText[4])
+        : null;
+    const timing = overlayTiming({
+      start,
+      end,
+      playhead: context.playhead ?? 0,
+      duration: context.duration ?? 0,
+    });
     return {
       kind: "add-text",
-      text: addText[1].trim(),
-      start: addText[2] ? parseFloat(addText[2]) : 0,
-      end: addText[3] ? parseFloat(addText[3]) : null,
+      // The match keeps an opening quote in the text, so strip
+      // a matching pair of quotes off the ends.
+      text: addText[1].trim().replace(/^["“']|["”']$/g, ""),
+      ...timing,
     };
   }
 
@@ -522,7 +550,7 @@ export const EXAMPLE_COMMANDS = [
   "trim this clip to the playhead",
   "duplicate this clip",
   "move this clip left",
-  "add text hello world from 2 to 5",
+  "add text hello world",
   "mute it",
   "mute this clip",
   "set the volume to 50%",

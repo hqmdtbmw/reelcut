@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { captionTiming, clampSeek, parseCommand } from "../src/agent.js";
+import { captionTiming, clampSeek, overlayTiming, parseCommand } from "../src/agent.js";
 
 test("remove the silences", () => {
   assert.deepEqual(parseCommand("remove the silences"), { kind: "remove-silences" });
@@ -56,17 +56,19 @@ test("add a caption at the playhead", () => {
 
 test("caption timing stays inside the edit", () => {
   // A caption near the end is cut short, never past it.
-  assert.deepEqual(captionTiming({ playhead: 58.8, duration: 60 }), { start: 58.8, end: 60 });
+  assert.deepEqual(overlayTiming({ playhead: 58.8, duration: 60 }), { start: 58.8, end: 60 });
   // A playhead parked at the very end still gets a caption,
   // pulled back just enough to fit.
-  assert.deepEqual(captionTiming({ playhead: 60, duration: 60 }), { start: 59.5, end: 60 });
+  assert.deepEqual(overlayTiming({ playhead: 60, duration: 60 }), { start: 59.5, end: 60 });
   // A named time past the end is pulled back too.
-  assert.deepEqual(captionTiming({ start: 70, duration: 60 }), { start: 59.5, end: 60 });
+  assert.deepEqual(overlayTiming({ start: 70, duration: 60 }), { start: 59.5, end: 60 });
   // A named end before the start still lasts half a second.
-  assert.deepEqual(captionTiming({ start: 5, end: 4, duration: 60 }), { start: 5, end: 5.5 });
+  assert.deepEqual(overlayTiming({ start: 5, end: 4, duration: 60 }), { start: 5, end: 5.5 });
   // With no edit length known, nothing is clamped.
-  assert.deepEqual(captionTiming({ playhead: 10 }), { start: 10, end: 12.5 });
-  assert.deepEqual(captionTiming({ start: 2, end: 5 }), { start: 2, end: 5 });
+  assert.deepEqual(overlayTiming({ playhead: 10 }), { start: 10, end: 12.5 });
+  assert.deepEqual(overlayTiming({ start: 2, end: 5 }), { start: 2, end: 5 });
+  // The old name still points at the same helper.
+  assert.equal(captionTiming, overlayTiming);
 });
 
 test("cut the first seconds", () => {
@@ -247,12 +249,76 @@ test("moving the picture in picture is not moving a clip", () => {
   });
 });
 
-test("add text with timing", () => {
-  const parsed = parseCommand("add text hello world from 2 to 5");
-  assert.equal(parsed.kind, "add-text");
-  assert.equal(parsed.text, "hello world");
-  assert.equal(parsed.start, 2);
-  assert.equal(parsed.end, 5);
+test("add text at the playhead", () => {
+  assert.deepEqual(parseCommand("add text hello world", { playhead: 4, duration: 60 }), {
+    kind: "add-text",
+    text: "hello world",
+    start: 4,
+    end: 6.5,
+  });
+  assert.deepEqual(parseCommand("add text 'hello world'", { playhead: 4, duration: 60 }), {
+    kind: "add-text",
+    text: "hello world",
+    start: 4,
+    end: 6.5,
+  });
+  assert.deepEqual(parseCommand('add text "hello world" for 4 seconds', { playhead: 4, duration: 60 }), {
+    kind: "add-text",
+    text: "hello world",
+    start: 4,
+    end: 8,
+  });
+  assert.deepEqual(parseCommand("add text hello world from 2 to 5", { playhead: 4, duration: 60 }), {
+    kind: "add-text",
+    text: "hello world",
+    start: 2,
+    end: 5,
+  });
+  assert.deepEqual(parseCommand("add text hello world from 2s to 5s", { playhead: 4, duration: 60 }), {
+    kind: "add-text",
+    text: "hello world",
+    start: 2,
+    end: 5,
+  });
+  // No playhead given, it starts at zero.
+  assert.deepEqual(parseCommand("add text hello world"), {
+    kind: "add-text",
+    text: "hello world",
+    start: 0,
+    end: 2.5,
+  });
+});
+
+test("add text timing stays inside the edit", () => {
+  // Text near the end is cut short, never past it.
+  assert.deepEqual(parseCommand("add text hello world", { playhead: 58.8, duration: 60 }), {
+    kind: "add-text",
+    text: "hello world",
+    start: 58.8,
+    end: 60,
+  });
+  // A playhead parked at the very end still gets text,
+  // pulled back just enough to fit.
+  assert.deepEqual(parseCommand("add text hello world", { playhead: 60, duration: 60 }), {
+    kind: "add-text",
+    text: "hello world",
+    start: 59.5,
+    end: 60,
+  });
+  // A named time past the end is pulled back too.
+  assert.deepEqual(parseCommand("add text hello world from 70 to 75", { playhead: 4, duration: 60 }), {
+    kind: "add-text",
+    text: "hello world",
+    start: 59.5,
+    end: 60,
+  });
+  // A named end before the start still lasts half a second.
+  assert.deepEqual(parseCommand("add text hello world from 5 to 4", { playhead: 4, duration: 60 }), {
+    kind: "add-text",
+    text: "hello world",
+    start: 5,
+    end: 5.5,
+  });
 });
 
 test("picture in picture", () => {

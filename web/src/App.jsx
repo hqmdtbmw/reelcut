@@ -1651,19 +1651,19 @@ export default function App() {
         return;
       }
       case "add-text": {
-        const end = parsed.end ?? Math.min(total || 3, parsed.start + 3);
+        if (!clips.length) return setAgentSay("Import a video first.");
         const overlay = {
           id: newId("text"),
           text: parsed.text,
           start: parsed.start,
-          end,
+          end: parsed.end,
           x: 0.5,
           y: 0.85,
           size: 64,
         };
         recordHistory();
         setOverlays((prev) => [...prev, overlay]);
-        setAgentSay(`Added "${parsed.text}" from ${formatTime(parsed.start)} to ${formatTime(end)}.`);
+        setAgentSay(`Added "${parsed.text}" from ${formatTime(parsed.start)} to ${formatTime(parsed.end)}.`);
         return;
       }
       case "mute":
