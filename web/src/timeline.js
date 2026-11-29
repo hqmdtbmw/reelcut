@@ -932,9 +932,54 @@ export function canRedo(history) {
   return history.future.length > 0;
 }
 
+// Timeline zoom. Zoom only changes how wide the timeline draws,
+// never the clips or their times. The scale is pixels per second:
+// 4 shows a long edit at a glance, 200 pulls right in to trim a
+// frame. 40 is the everyday scale, wide enough to read clip names
+// without scrolling sideways on a short edit.
+
+export const TIMELINE_ZOOM_MIN = 4;
+export const TIMELINE_ZOOM_MAX = 200;
+export const TIMELINE_ZOOM_DEFAULT = 40;
+export const TIMELINE_ZOOM_STEP = 1.25;
+
+// Clamp a zoom level to the 4 to 200 range. Bad input falls back
+// to the default, the same way the volume clamps fall back to full.
+export function clampZoom(zoom) {
+  if (!Number.isFinite(zoom)) return TIMELINE_ZOOM_DEFAULT;
+  return Math.min(TIMELINE_ZOOM_MAX, Math.max(TIMELINE_ZOOM_MIN, zoom));
+}
+
+// One step closer, a quarter wider each time, stopping at 200.
+export function zoomIn(zoom) {
+  return clampZoom(clampZoom(zoom) * TIMELINE_ZOOM_STEP);
+}
+
+// One step further out, a quarter narrower each time, stopping at 4.
+export function zoomOut(zoom) {
+  return clampZoom(clampZoom(zoom) / TIMELINE_ZOOM_STEP);
+}
+
+// How wide a stretch of time draws at this zoom, in pixels.
+export function secondsToPixels(seconds, zoom) {
+  return Math.max(0, seconds) * clampZoom(zoom);
+}
+
+// How much time a stretch of pixels covers at this zoom.
+export function pixelsToSeconds(pixels, zoom) {
+  return Math.max(0, pixels) / clampZoom(zoom);
+}
+
+// How wide the whole timeline draws, in pixels, clips only.
+// The tracks add their own padding on top of this.
+export function timelineWidth(totalSeconds, zoom) {
+  return secondsToPixels(totalSeconds, zoom);
+}
+
 // Keyboard shortcuts. The event can be a real KeyboardEvent or a
 // plain object with the same fields, which keeps it testable.
-// Returns "play", "split", "delete", "undo", "redo" or null.
+// Returns "play", "split", "delete", "undo", "redo", "zoomIn",
+// "zoomOut" or null.
 // Shortcuts stay quiet while you type in a field, and Space on a
 // focused button is left alone so the button still works.
 export function shortcutForEvent(event) {
@@ -952,6 +997,10 @@ export function shortcutForEvent(event) {
     if (tag === "button") return null;
     return "play";
   }
+  // Plus zooms the timeline in, minus zooms it out. Equals counts
+  // as plus, since it shares the key on most keyboards.
+  if (event.key === "+" || event.key === "=") return "zoomIn";
+  if (event.key === "-" || event.key === "_") return "zoomOut";
   if (event.key === "s" || event.key === "S") return "split";
   if (event.key === "Delete" || event.key === "Backspace") return "delete";
   return null;

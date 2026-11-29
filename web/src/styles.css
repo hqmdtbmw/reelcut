@@ -243,6 +243,27 @@ header.top p {
   margin: 0 0 10px;
 }
 
+.timeline-scroll {
+  overflow-x: auto;
+}
+
+.zoom-controls {
+  display: flex;
+  gap: 8px;
+  align-items: center;
+  margin-bottom: 8px;
+}
+
+.zoom-controls input[type="range"] {
+  flex: 1;
+}
+
+.zoom-controls span {
+  font-size: 13px;
+  color: var(--muted);
+  white-space: nowrap;
+}
+
 .track {
   display: flex;
   gap: 2px;
@@ -252,6 +273,13 @@ header.top p {
   min-height: 64px;
   background: #fafafa;
   position: relative;
+}
+
+.track .clip-block {
+  position: absolute;
+  top: 6px;
+  bottom: 6px;
+  min-width: 0;
 }
 
 .track-empty {
@@ -291,8 +319,11 @@ header.top p {
 }
 
 .join-marker {
-  flex: 0 0 20px;
-  align-self: stretch;
+  position: absolute;
+  top: 6px;
+  bottom: 6px;
+  width: 20px;
+  z-index: 1;
   border: 1px dashed var(--line);
   background: transparent;
   border-radius: 6px;
@@ -358,7 +389,7 @@ header.top p {
   border: 1px solid #a9bde8;
   border-radius: 8px;
   padding: 4px 8px;
-  min-width: 40px;
+  min-width: 0;
   overflow: hidden;
   cursor: pointer;
   user-select: none;
@@ -407,7 +438,7 @@ header.top p {
   border: 1px solid #e8a9c4;
   border-radius: 8px;
   padding: 4px 8px;
-  min-width: 40px;
+  min-width: 0;
   overflow: hidden;
   cursor: pointer;
   user-select: none;

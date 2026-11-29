@@ -16,6 +16,7 @@ import {
   clampClipSpeed,
   clampClipVolume,
   clampMusicVolume,
+  clampZoom,
   normaliseEffects,
 } from "./timeline.js";
 import { PIP_POSITIONS, PIP_SIZES, clampPipVolume } from "./pip.js";
@@ -115,6 +116,7 @@ export function serialiseProject(state) {
     version: PROJECT_VERSION,
     playhead: finiteNumber(state.playhead, 0),
     vertical: Boolean(state.vertical),
+    timelineZoom: clampZoom(state.timelineZoom),
     clips: (state.clips || []).map(serialiseClip),
     overlays: (state.overlays || []).map((o) => ({
       id: o.id,
@@ -298,6 +300,7 @@ export function parseProject(data) {
   return {
     playhead: Math.max(0, raw.playhead),
     vertical: raw.vertical,
+    timelineZoom: clampZoom(raw.timelineZoom),
     clips: raw.clips.map(parseClip).filter(Boolean),
     overlays: raw.overlays.map(parseOverlay).filter(Boolean),
     captions: raw.captions.map(parseCaption).filter(Boolean),

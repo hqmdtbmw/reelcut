@@ -14,6 +14,7 @@ import {
   canUndo,
   clearAllTransitionsIn,
   clampMusicVolume,
+  clampZoom,
   clipAtTime,
   clipDuration,
   clipFadeOpacity,
@@ -59,12 +60,18 @@ import {
   snapshotState,
   splitAudioClips,
   splitClip,
+  timelineWidth,
   toggleAudioClipMuted,
   totalDuration,
   transitionDuration,
   trimClip,
   trimClipToPlayhead,
   undoHistory,
+  zoomIn,
+  zoomOut,
+  TIMELINE_ZOOM_DEFAULT,
+  TIMELINE_ZOOM_MAX,
+  TIMELINE_ZOOM_MIN,
 } from "./timeline.js";
 import { EXAMPLE_COMMANDS, clampSeek, parseCommand } from "./agent.js";
 import { PROJECT_STORAGE_KEY, matchProjectFiles, parseProject, serialiseProject } from "./project.js";
@@ -120,6 +127,9 @@ export default function App() {
   const [selectedAudioId, setSelectedAudioId] = useState(null);
   const [pips, setPips] = useState([]);
   const [selectedPipId, setSelectedPipId] = useState(null);
+  // How wide the timeline draws, in pixels per second. Zoom only
+  // changes the display scale, never the clips or their times.
+  const [timelineZoom, setTimelineZoom] = useState(TIMELINE_ZOOM_DEFAULT);
   // Files a restored edit is still waiting for, and whether this
   // edit came back from the saved project in this browser.
   const [missingFiles, setMissingFiles] = useState([]);
@@ -164,6 +174,10 @@ export default function App() {
 
   const packed = useMemo(() => packClips(clips), [clips]);
   const total = useMemo(() => totalDuration(clips), [clips]);
+  // How wide the timeline draws at the current zoom, in pixels.
+  // The tracks are this wide plus their padding and border, and
+  // they scroll sideways when that is wider than the panel.
+  const trackWidth = timelineWidth(total, timelineZoom);
   const selected = packed.find((c) => c.id === selectedId) || null;
   const selectedIndex = packed.findIndex((c) => c.id === selectedId);
   const nextClip = selectedIndex >= 0 ? packed[selectedIndex + 1] || null : null;
@@ -216,6 +230,7 @@ export default function App() {
       pips: saved.pips,
     });
     setVertical(saved.vertical);
+    setTimelineZoom(saved.timelineZoom);
     setPlayhead(Math.min(saved.playhead, totalDuration(saved.clips)));
     setSavedProject(true);
     const missing = [];
@@ -284,6 +299,7 @@ export default function App() {
             pips,
             playhead: playheadRef.current,
             vertical,
+            timelineZoom,
           }),
         ),
       );
@@ -291,7 +307,7 @@ export default function App() {
       // Storage full or unavailable in this browser, the edit
       // just is not saved this time.
     }
-  }, [clips, overlays, captions, audioClips, music, pips, vertical]);
+  }, [clips, overlays, captions, audioClips, music, pips, vertical, timelineZoom]);
 
   // Load the Rust core compiled to WebAssembly. If it fails to load,
   // the app keeps working on the JavaScript mirror in timeline.js.
@@ -722,6 +738,8 @@ export default function App() {
     deleteSelected,
     doUndo,
     doRedo,
+    zoomIn: () => setTimelineZoom((z) => zoomIn(z)),
+    zoomOut: () => setTimelineZoom((z) => zoomOut(z)),
   };
 
   useEffect(() => {
@@ -734,6 +752,8 @@ export default function App() {
       else if (action === "delete") actionsRef.current.deleteSelected();
       else if (action === "undo") actionsRef.current.doUndo();
       else if (action === "redo") actionsRef.current.doRedo();
+      else if (action === "zoomIn") actionsRef.current.zoomIn();
+      else if (action === "zoomOut") actionsRef.current.zoomOut();
     };
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
@@ -868,6 +888,7 @@ export default function App() {
     setPlayhead(0);
     setPlaying(false);
     setVertical(false);
+    setTimelineZoom(TIMELINE_ZOOM_DEFAULT);
     setMissingFiles([]);
     setSavedProject(false);
     setAgentSay("Started over. The saved edit is gone.");
@@ -1159,11 +1180,13 @@ export default function App() {
     if (!track || total <= 0) return;
     // One undo step for the whole drag, recorded before it starts.
     recordHistory();
-    const rect = track.getBoundingClientRect();
     const startX = e.clientX;
     const origIn = clip.sourceIn;
     const origOut = clip.sourceOut;
-    const pxPerSecond = rect.width / total;
+    // A pixel on the track is one zoom step of time: the clips draw
+    // at timelineZoom pixels per second, so dragging uses the zoom
+    // directly instead of measuring the track.
+    const pxPerSecond = timelineZoom;
     const onMove = (ev) => {
       const deltaSeconds = (ev.clientX - startX) / pxPerSecond;
       if (edge === "left") {
@@ -2406,7 +2429,44 @@ export default function App() {
 
           <div className="timeline">
             <h2>Timeline</h2>
-            <div className="track" ref={trackRef}>
+            <div className="zoom-controls">
+              <button
+                type="button"
+                onClick={() => setTimelineZoom((z) => zoomOut(z))}
+                disabled={timelineZoom <= TIMELINE_ZOOM_MIN}
+                aria-label="Zoom out"
+              >
+                -
+              </button>
+              <input
+                type="range"
+                min={TIMELINE_ZOOM_MIN}
+                max={TIMELINE_ZOOM_MAX}
+                step={1}
+                value={timelineZoom}
+                aria-label="Timeline zoom"
+                onChange={(e) => setTimelineZoom(clampZoom(parseFloat(e.target.value)))}
+              />
+              <button
+                type="button"
+                onClick={() => setTimelineZoom((z) => zoomIn(z))}
+                disabled={timelineZoom >= TIMELINE_ZOOM_MAX}
+                aria-label="Zoom in"
+              >
+                +
+              </button>
+              <span>{timelineZoom} px per second</span>
+            </div>
+            <div className="timeline-scroll">
+            <div
+              className="track"
+              ref={trackRef}
+              style={
+                total > 0
+                  ? { width: `${trackWidth + 14}px`, minWidth: "100%" }
+                  : undefined
+              }
+            >
               {packed.length === 0 && <p className="track-empty">Clips you import will show up here.</p>}
               {packed.map((clip, i) => (
                 <Fragment key={clip.id}>
@@ -2414,6 +2474,7 @@ export default function App() {
                     <button
                       type="button"
                       className={`join-marker ${transitionDuration(packed[i - 1], clip) > 0 ? "on" : ""}`}
+                      style={{ left: `${6 + clip.start * timelineZoom - 10}px` }}
                       title={
                         transitionDuration(packed[i - 1], clip) > 0
                           ? `Crossfade of ${transitionDuration(packed[i - 1], clip)} seconds between ${packed[i - 1].name} and ${clip.name}. Click to take it out.`
@@ -2431,7 +2492,10 @@ export default function App() {
                   )}
                   <div
                     className={`clip-block ${selectedId === clip.id ? "selected" : ""}`}
-                    style={{ width: `${total > 0 ? (clipDuration(clip) / total) * 100 : 0}%` }}
+                    style={{
+                      left: `${6 + clip.start * timelineZoom}px`,
+                      width: `${clipDuration(clip) * timelineZoom}px`,
+                    }}
                     onClick={() => setSelectedId(clip.id)}
                   >
                     <div className="clip-edge left" onPointerDown={(e) => startTrim(e, clip, "left")} />
@@ -2445,19 +2509,26 @@ export default function App() {
                 </Fragment>
               ))}
               {total > 0 && (
-                <div className="playhead" style={{ left: `calc(6px + (100% - 12px) * ${playhead / total})` }} />
+                <div className="playhead" style={{ left: `calc(6px + ${playhead * timelineZoom}px)` }} />
               )}
             </div>
             <p className="track-label">Audio</p>
-            <div className="audio-track">
+            <div
+              className="audio-track"
+              style={
+                total > 0
+                  ? { width: `${trackWidth + 14}px`, minWidth: "100%" }
+                  : undefined
+              }
+            >
               {audioClips.length === 0 && <p className="track-empty">Audio clips you add will show up here.</p>}
               {audioClips.map((clip) => (
                 <div
                   key={clip.id}
                   className={`audio-block ${selectedAudioId === clip.id ? "selected" : ""}`}
                   style={{
-                    left: total > 0 ? `calc(6px + (100% - 12px) * ${clip.start / total})` : "6px",
-                    width: total > 0 ? `calc((100% - 12px) * ${clip.duration / total})` : "0px",
+                    left: `calc(6px + ${clip.start * timelineZoom}px)`,
+                    width: `${clip.duration * timelineZoom}px`,
                   }}
                   onClick={() => {
                     setSelectedAudioId(clip.id);
@@ -2471,19 +2542,26 @@ export default function App() {
                 </div>
               ))}
               {total > 0 && (
-                <div className="playhead" style={{ left: `calc(6px + (100% - 12px) * ${playhead / total})` }} />
+                <div className="playhead" style={{ left: `calc(6px + ${playhead * timelineZoom}px)` }} />
               )}
             </div>
             <p className="track-label">Picture in picture</p>
-            <div className="pip-track">
+            <div
+              className="pip-track"
+              style={
+                total > 0
+                  ? { width: `${trackWidth + 14}px`, minWidth: "100%" }
+                  : undefined
+              }
+            >
               {pips.length === 0 && <p className="track-empty">Add a second video and it will show up here.</p>}
               {pips.map((pip) => (
                 <div
                   key={pip.id}
                   className={`pip-block ${selectedPipId === pip.id ? "selected" : ""}`}
                   style={{
-                    left: total > 0 ? `calc(6px + (100% - 12px) * ${pip.start / total})` : "6px",
-                    width: total > 0 ? `calc((100% - 12px) * ${pip.duration / total})` : "0px",
+                    left: `calc(6px + ${pip.start * timelineZoom}px)`,
+                    width: `${pip.duration * timelineZoom}px`,
                   }}
                   onClick={() => {
                     setSelectedPipId(pip.id);
@@ -2498,8 +2576,9 @@ export default function App() {
                 </div>
               ))}
               {total > 0 && (
-                <div className="playhead" style={{ left: `calc(6px + (100% - 12px) * ${playhead / total})` }} />
+                <div className="playhead" style={{ left: `calc(6px + ${playhead * timelineZoom}px)` }} />
               )}
+            </div>
             </div>
             <input
               type="file"
@@ -2543,7 +2622,7 @@ export default function App() {
             </div>
             <p className="hint">
               Shortcuts: Space plays or pauses, S splits at the playhead, Delete removes the selected clip, Ctrl+Z undoes,
-              Ctrl+Shift+Z redoes. Shortcuts stay quiet while you type.
+              Ctrl+Shift+Z redoes, + zooms the timeline in and - zooms it out. Shortcuts stay quiet while you type.
             </p>
           </div>
         </div>
