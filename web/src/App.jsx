@@ -79,6 +79,7 @@ import { DEFAULT_EXPORT_SIZE, exportBitrate, exportDimensions } from "./exportSi
 import { drawCovered, drawFrameOverlays, frameFilename, seekVideoTo } from "./frameCapture.js";
 import { exportProgressLine, exportProgressPercent } from "./exportProgress.js";
 import { buildExportAudio, setExportClipVolume, stopExportAudio } from "./exportAudio.js";
+import { captionsFromEvent } from "./autoCaptions.js";
 import {
   PIP_POSITIONS,
   PIP_SIZES,
@@ -133,6 +134,10 @@ export default function App() {
   const exportCancelRef = useRef(false);
   const [overlayDraft, setOverlayDraft] = useState({ text: "", start: 0, end: 3, position: "Bottom" });
   const [captionDraft, setCaptionDraft] = useState({ text: "", start: 0, end: 3 });
+  // Whether the browser is listening for captions right now, and the
+  // plain words line under the button while it listens.
+  const [listening, setListening] = useState(false);
+  const [listenNote, setListenNote] = useState("");
   const [music, setMusic] = useState(null);
   const [audioClips, setAudioClips] = useState([]);
   const [selectedAudioId, setSelectedAudioId] = useState(null);
@@ -171,6 +176,11 @@ export default function App() {
   const [wasmReady, setWasmReady] = useState(false);
   const playheadRef = useRef(0);
   playheadRef.current = playhead;
+  // When each phrase was first heard, by recognition result index,
+  // so a caption starts where the words started. A ref, not state,
+  // because the recognition handler fires outside a render.
+  const heardRef = useRef({});
+  const listeningRef = useRef(false);
   const clipsRef = useRef(clips);
   clipsRef.current = clips;
   const overlaysRef = useRef(overlays);
@@ -1338,35 +1348,51 @@ export default function App() {
     );
   }
 
+  // One place to add a caption, so the agent command and the
+  // listener both record history the same way and undo works.
+  function appendCaption(caption) {
+    recordHistory();
+    setCaptions((prev) => [...prev, caption]);
+  }
+
   function addCaptions() {
     const Recognition = window.SpeechRecognition || window.webkitSpeechRecognition;
     if (!Recognition) {
-      setAgentSay("This browser cannot transcribe audio, so type the captions below and I will place them on the timeline for you.");
+      setListenNote("This browser cannot listen, type the captions instead.");
+      setAgentSay("This browser cannot listen, type the captions instead.");
       document.getElementById("caption-text")?.focus();
       return;
     }
     if (!clips.length) {
+      setListenNote("Import a video first, then I can listen and add captions.");
       setAgentSay("Import a video first, then I can listen and add captions.");
       return;
     }
+    if (listeningRef.current) return;
+    listeningRef.current = true;
+    setListening(true);
+    heardRef.current = {};
+    setListenNote("Listening, captions appear as you talk.");
     setAgentSay("Listening now. I will add captions as the words come in. Press stop when you are done.");
     const rec = new Recognition();
     rec.continuous = true;
-    rec.interimResults = false;
+    rec.interimResults = true;
     rec.lang = "en-US";
     rec.onresult = (event) => {
-      const result = event.results[event.results.length - 1];
-      if (!result.isFinal) return;
-      const text = result[0].transcript.trim();
-      if (!text) return;
-      const t = playheadRef.current;
-      recordHistory();
-      setCaptions((prev) => [...prev, { text, start: t, end: t + 2.5 }]);
+      const out = captionsFromEvent(event, heardRef.current, playheadRef.current, totalDuration(clipsRef.current));
+      heardRef.current = out.heard;
+      out.captions.forEach((caption) => appendCaption(caption));
     };
     rec.onend = () => {
+      listeningRef.current = false;
+      setListening(false);
+      setListenNote("Done listening. The captions are on the timeline, drag them in the captions panel if the timing is off.");
       setAgentSay("Done listening. The captions are on the timeline, drag them in the captions panel if the timing is off.");
     };
     rec.onerror = () => {
+      listeningRef.current = false;
+      setListening(false);
+      setListenNote("The microphone did not work, so no captions were added. You can still type them below.");
       setAgentSay("The microphone did not work, so no captions were added. You can still type them below.");
     };
     try {
@@ -1374,6 +1400,9 @@ export default function App() {
       window.__reelcutRec = rec;
       if (!playing) setPlaying(true);
     } catch {
+      listeningRef.current = false;
+      setListening(false);
+      setListenNote("The microphone did not work, so no captions were added. You can still type them below.");
       setAgentSay("The microphone did not work, so no captions were added. You can still type them below.");
     }
   }
@@ -1381,6 +1410,11 @@ export default function App() {
   function stopListening() {
     window.__reelcutRec?.stop();
     window.__reelcutRec = null;
+    setPlaying(false);
+    // The recognition end event follows and says we are done, but if
+    // it never comes, do not leave the button stuck on Stop.
+    listeningRef.current = false;
+    setListening(false);
   }
 
   // Find the clip an agent command means: by number when one is
@@ -1416,8 +1450,7 @@ export default function App() {
         return;
       case "add-caption": {
         if (!clips.length) return setAgentSay("Import a video first.");
-        recordHistory();
-        setCaptions((prev) => [...prev, { text: parsed.text, start: parsed.start, end: parsed.end }]);
+        appendCaption({ text: parsed.text, start: parsed.start, end: parsed.end });
         setAgentSay(
           `Added "${parsed.text}" at ${formatTime(parsed.start)}, for ${(parsed.end - parsed.start).toFixed(1)} seconds.`,
         );
@@ -3278,9 +3311,22 @@ export default function App() {
           <div className="panel">
             <h2>Captions</h2>
             <p className="hint">
-              Type captions here, or tell the agent "add captions" and it will listen while the video plays (Chrome only), or
-              "add a caption hello there" to drop one at the playhead.
+              Type captions here, press Listen and caption and it will listen while the video plays (Chrome only), or tell
+              the agent "add captions" and it will listen the same way, or "add a caption hello there" to drop one at the
+              playhead.
             </p>
+            <div className="row">
+              {listening ? (
+                <button type="button" className="primary" onClick={stopListening}>
+                  Stop listening
+                </button>
+              ) : (
+                <button type="button" onClick={addCaptions}>
+                  Listen and caption
+                </button>
+              )}
+            </div>
+            {listenNote && <p className="hint">{listenNote}</p>}
             <label>
               Caption
               <input
