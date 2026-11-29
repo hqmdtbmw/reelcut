@@ -388,3 +388,62 @@ export function insertPips(list, at, duration, videoClips) {
     clip.start >= at ? { ...clip, start: clip.start + duration } : clip,
   );
 }
+
+// The edges a reorder cuts the timeline at: the edges of the clip
+// that moved and the edges of where it landed. An overlay crossing
+// one of these edges is split there first, so each piece sits in
+// one stretch of the old timeline and moves as one piece. Mirrors
+// moveBoundaries in timeline.js, kept here so this file stands on
+// its own.
+function moveBoundaries(oldStart, oldEnd, newStart) {
+  const len = oldEnd - oldStart;
+  const bounds = [oldStart, oldEnd, newStart, newStart + len];
+  return [...new Set(bounds)].sort((a, b) => a - b);
+}
+
+// Where one point on the old timeline lands after a reorder. A
+// point inside the moved clip travels with it, a point in the
+// stretch the clip crossed shifts the other way by the clip's
+// length, and a point anywhere else stays put. The end of the moved
+// clip and the start of the crossed stretch share a point, so a
+// caller must map a piece by its start, never by its end: the end
+// of the moved clip lands at the far end of where it moved to, not
+// at the start of the stretch it left behind. Mirrors movePoint in
+// timeline.js.
+function movePoint(t, oldStart, oldEnd, newStart) {
+  const len = oldEnd - oldStart;
+  const delta = newStart - oldStart;
+  if (t >= oldStart && t < oldEnd) return t + delta;
+  if (delta > 0 && t >= oldEnd && t < newStart + len) return t - len;
+  if (delta < 0 && t >= newStart && t < oldStart) return t + len;
+  return t;
+}
+
+// Move overlays to match a reorder, the same way the captions and
+// the audio track move. An overlay sitting on the moved clip
+// travels with it, one in the stretch the clip crossed shifts the
+// other way by the clip's length, and the rest stay put. An overlay
+// straddling the edge of the moved clip is split there first, so
+// the part after the edge resumes from the right spot in its own
+// video, the same way the cut helpers split it. Pass the video
+// clips from before the move, so the split counts the speed under
+// it; without them the trim counts at normal speed. This is the
+// mirror of shiftPips and insertPips: a cut pulls later overlays
+// earlier, an insert pushes them later, a reorder swaps the two
+// stretches.
+export function movePips(list, oldStart, oldEnd, newStart, videoClips) {
+  if (!list || !list.length || !(oldEnd > oldStart) || newStart === oldStart) return list;
+  const bounds = moveBoundaries(oldStart, oldEnd, newStart);
+  const out = [];
+  for (const clip of list) {
+    let pieces = [clip];
+    for (const b of bounds) {
+      pieces = splitPips(pieces, b, videoClips);
+    }
+    for (const piece of pieces) {
+      const shift = movePoint(piece.start, oldStart, oldEnd, newStart) - piece.start;
+      out.push({ ...piece, start: piece.start + shift });
+    }
+  }
+  return out.sort((a, b) => a.start - b.start);
+}

@@ -38,7 +38,9 @@ import {
   makeAudioClip,
   makeClip,
   makeHistory,
+  moveAudioClips,
   moveClip,
+  moveTimedItems,
   musicLastLoopLength,
   musicLoops,
   normaliseEffects,
@@ -70,12 +72,22 @@ import {
   trimClipToPlayhead,
   undoHistory,
 } from "../src/timeline.js";
-import { insertPips, makePipClip, shiftPips, splitPips } from "../src/pip.js";
+import { insertPips, makePipClip, movePips, shiftPips, splitPips } from "../src/pip.js";
 
 function twoClips() {
   return [
     makeClip("a", "a.mp4", null, 10),
     makeClip("b", "b.mp4", null, 6),
+  ];
+}
+
+// Three clips for the reorder tests: a runs 0 to 10, b runs 10 to
+// 16, c runs 16 to 20.
+function threeClips() {
+  return [
+    makeClip("a", "a.mp4", null, 10),
+    makeClip("b", "b.mp4", null, 6),
+    makeClip("c", "c.mp4", null, 4),
   ];
 }
 
@@ -526,6 +538,273 @@ test("move reorders", () => {
   assert.equal(out[0].id, "b");
   assert.equal(out[1].id, "a");
   assert.equal(totalDuration(out), 16);
+});
+
+// Moving a clip later moves the captions, text overlays, audio
+// track and picture in picture overlays with it. Clip a moves from
+// 0 to 10 to 6 to 16, so its items shift 6 seconds later and the
+// items on clip b, in the stretch a crossed, shift 10 seconds
+// earlier. An item straddling the edge of a splits in two, so each
+// half stays over the picture it belonged to, and the rest stay
+// put. This is the move the panel buttons run.
+test("moving a clip later moves the captions, text, audio and overlays with it", () => {
+  const clips = threeClips();
+  const moved = moveClip(clips, "a", 1);
+  assert.deepEqual(
+    moved.map((c) => c.id),
+    ["b", "a", "c"],
+  );
+  const packed = packClips(moved);
+  assert.equal(packed[1].start, 6);
+
+  const captions = [
+    { text: "early", start: 2, end: 4 },
+    { text: "straddler", start: 8, end: 12 },
+    { text: "on b", start: 11, end: 13 },
+    { text: "late", start: 17, end: 19 },
+  ];
+  assert.deepEqual(moveTimedItems(captions, 0, 10, 6), [
+    { text: "straddler", start: 0, end: 2 },
+    { text: "on b", start: 1, end: 3 },
+    { text: "early", start: 8, end: 10 },
+    { text: "straddler", start: 14, end: 16 },
+    { text: "late", start: 17, end: 19 },
+  ]);
+
+  const overlays = [
+    { text: "early", start: 3, end: 5 },
+    { text: "late", start: 12, end: 14 },
+  ];
+  assert.deepEqual(moveTimedItems(overlays, 0, 10, 6), [
+    { text: "late", start: 2, end: 4 },
+    { text: "early", start: 9, end: 11 },
+  ]);
+
+  const audio = [
+    makeAudioClip("voice-a", "a.mp3", null, 2, 2),
+    makeAudioClip("voice-b", "b.mp3", null, 11, 2),
+    makeAudioClip("straddler", "talk.mp3", null, 8, 4),
+  ];
+  const movedAudio = moveAudioClips(audio, 0, 10, 6, clips);
+  assert.deepEqual(
+    movedAudio.map((c) => [c.id, c.start, c.duration, c.sourceIn]),
+    [
+      ["straddler-s1", 0, 2, 2],
+      ["voice-b", 1, 2, 0],
+      ["voice-a", 8, 2, 0],
+      ["straddler", 14, 2, 0],
+    ],
+  );
+  // The second half of a split voiceover keeps its file, volume
+  // and mute flag, so it still sounds the same, just earlier.
+  assert.equal(movedAudio[0].name, "talk.mp3");
+  assert.equal(movedAudio[0].volume, 1);
+  assert.equal(movedAudio[0].muted, false);
+
+  const pips = [
+    makePipClip("pip-1", "pip.mp4", null, 11, 2, "bottom-right", "medium", 2),
+    makePipClip("pip-2", "pip.mp4", null, 2, 2, "bottom-right", "medium", 2),
+    makePipClip("pip-3", "pip.mp4", null, 8, 4, "bottom-right", "medium", 4),
+  ];
+  const movedPips = movePips(pips, 0, 10, 6, clips);
+  assert.deepEqual(
+    movedPips.map((c) => [c.id, c.start, c.duration, c.sourceIn]),
+    [
+      ["pip-3-s1", 0, 2, 2],
+      ["pip-1", 1, 2, 0],
+      ["pip-2", 8, 2, 0],
+      ["pip-3", 14, 2, 0],
+    ],
+  );
+  assert.equal(movedPips[0].position, "bottom-right");
+  assert.equal(movedPips[0].size, "medium");
+});
+
+// Moving a clip earlier is the mirror: clip c moves from 16 to 20
+// to 0 to 4, so its items shift 16 seconds earlier and the items on
+// a and b, in the stretch c crossed, shift 4 seconds later.
+test("moving a clip earlier does the mirror", () => {
+  const clips = threeClips();
+  const moved = moveClip(clips, "c", 0);
+  assert.deepEqual(
+    moved.map((c) => c.id),
+    ["c", "a", "b"],
+  );
+  const packed = packClips(moved);
+  assert.equal(packed[0].start, 0);
+
+  const captions = [
+    { text: "on a", start: 2, end: 4 },
+    { text: "on b", start: 11, end: 13 },
+    { text: "straddler", start: 14, end: 18 },
+    { text: "on c", start: 17, end: 19 },
+  ];
+  assert.deepEqual(moveTimedItems(captions, 16, 20, 0), [
+    { text: "straddler", start: 0, end: 2 },
+    { text: "on c", start: 1, end: 3 },
+    { text: "on a", start: 6, end: 8 },
+    { text: "on b", start: 15, end: 17 },
+    { text: "straddler", start: 18, end: 20 },
+  ]);
+
+  const audio = [
+    makeAudioClip("voice-c", "c.mp3", null, 17, 2),
+    makeAudioClip("straddler", "talk.mp3", null, 14, 4),
+  ];
+  assert.deepEqual(
+    moveAudioClips(audio, 16, 20, 0, clips).map((c) => [c.id, c.start, c.duration, c.sourceIn]),
+    [
+      ["straddler-s1", 0, 2, 2],
+      ["voice-c", 1, 2, 0],
+      ["straddler", 18, 2, 0],
+    ],
+  );
+});
+
+// Moving a clip with nothing on it, and nothing in the stretch it
+// crossed, leaves every item exactly where it was. Clip b moves
+// from 10 to 16 to 0 to 6, and the only items sit on clip c, past
+// the stretch, so nothing moves.
+test("moving a clip with nothing on it changes nothing else", () => {
+  const clips = threeClips();
+  const moved = moveClip(clips, "b", 0);
+  assert.deepEqual(
+    moved.map((c) => c.id),
+    ["b", "a", "c"],
+  );
+  assert.deepEqual(moveTimedItems([{ text: "late", start: 17, end: 19 }], 10, 16, 0), [
+    { text: "late", start: 17, end: 19 },
+  ]);
+  assert.deepEqual(
+    moveAudioClips([makeAudioClip("voice", "voice.mp3", null, 17, 2)], 10, 16, 0, clips).map(
+      (c) => [c.start, c.duration],
+    ),
+    [[17, 2]],
+  );
+  assert.deepEqual(
+    movePips(
+      [makePipClip("pip-1", "pip.mp4", null, 17, 2, "bottom-right", "medium", 2)],
+      10,
+      16,
+      0,
+      clips,
+    ).map((c) => [c.start, c.duration]),
+    [[17, 2]],
+  );
+  // A move that goes nowhere, and an empty track, come back as
+  // they were.
+  const items = [{ text: "late", start: 17, end: 19 }];
+  assert.equal(moveTimedItems(items, 10, 16, 10), items);
+  assert.equal(moveAudioClips([], 10, 16, 0, clips).length, 0);
+  assert.equal(movePips([], 10, 16, 0, clips).length, 0);
+});
+
+// The first clip to the end: clip a moves from 0 to 10 to 10 to 20,
+// so its items land at the end and the items on b and c shift 10
+// seconds earlier.
+test("moving the first clip to the end moves its items with it", () => {
+  const clips = threeClips();
+  const moved = moveClip(clips, "a", 2);
+  assert.deepEqual(
+    moved.map((c) => c.id),
+    ["b", "c", "a"],
+  );
+  const packed = packClips(moved);
+  assert.equal(packed[2].start, 10);
+  assert.deepEqual(
+    moveTimedItems(
+      [
+        { text: "on a", start: 2, end: 4 },
+        { text: "on b", start: 11, end: 13 },
+        { text: "on c", start: 17, end: 19 },
+      ],
+      0,
+      10,
+      10,
+    ),
+    [
+      { text: "on b", start: 1, end: 3 },
+      { text: "on c", start: 7, end: 9 },
+      { text: "on a", start: 12, end: 14 },
+    ],
+  );
+});
+
+// The last clip to the front: clip c moves from 16 to 20 to 0 to 4,
+// so its items land at the start and the items on a and b shift 4
+// seconds later.
+test("moving the last clip to the front moves its items with it", () => {
+  const clips = threeClips();
+  const moved = moveClip(clips, "c", 0);
+  assert.deepEqual(
+    moved.map((c) => c.id),
+    ["c", "a", "b"],
+  );
+  assert.deepEqual(
+    moveTimedItems(
+      [
+        { text: "on a", start: 2, end: 4 },
+        { text: "on b", start: 11, end: 13 },
+        { text: "on c", start: 17, end: 19 },
+      ],
+      16,
+      20,
+      0,
+    ),
+    [
+      { text: "on c", start: 1, end: 3 },
+      { text: "on a", start: 6, end: 8 },
+      { text: "on b", start: 15, end: 17 },
+    ],
+  );
+});
+
+// The edges are exact: a caption ending exactly on the end of the
+// moved clip travels with it, one starting exactly on that end
+// belongs to the crossed stretch and shifts the other way, and one
+// starting exactly where the moved clip lands stays put. An audio
+// clip starting exactly on the edge moves whole, with no split.
+test("an item on the edge of the moved clip moves with the right stretch", () => {
+  const clips = threeClips();
+  assert.deepEqual(
+    moveTimedItems(
+      [
+        { text: "ends on the edge", start: 8, end: 10 },
+        { text: "starts on the edge", start: 10, end: 12 },
+        { text: "starts where it lands", start: 16, end: 18 },
+      ],
+      0,
+      10,
+      6,
+    ),
+    [
+      { text: "starts on the edge", start: 0, end: 2 },
+      { text: "ends on the edge", start: 14, end: 16 },
+      { text: "starts where it lands", start: 16, end: 18 },
+    ],
+  );
+  const movedAudio = moveAudioClips(
+    [makeAudioClip("voice", "voice.mp3", null, 10, 2)],
+    0,
+    10,
+    6,
+    clips,
+  );
+  assert.equal(movedAudio.length, 1);
+  assert.equal(movedAudio[0].id, "voice");
+  assert.equal(movedAudio[0].start, 0);
+  assert.equal(movedAudio[0].duration, 2);
+  const movedPips = movePips(
+    [makePipClip("pip-1", "pip.mp4", null, 10, 2, "bottom-right", "medium", 2)],
+    0,
+    10,
+    6,
+    clips,
+  );
+  assert.equal(movedPips.length, 1);
+  assert.equal(movedPips[0].id, "pip-1");
+  assert.equal(movedPips[0].start, 0);
+  assert.equal(movedPips[0].duration, 2);
 });
 
 test("cutRange removes the middle of a clip", () => {

@@ -36,7 +36,9 @@ import {
   makeAudioClip,
   makeClip,
   makeHistory,
+  moveAudioClips,
   moveClip,
+  moveTimedItems,
   normaliseEffects,
   packClips,
   pushHistory,
@@ -74,6 +76,7 @@ import {
   cutdownPips,
   insertPips,
   makePipClip,
+  movePips,
   pipFileOffset,
   pipRect,
   pipsFromState,
@@ -897,7 +900,26 @@ export default function App() {
     const next = moveClip(clips, selected.id, idx + direction);
     if (next === clips) return;
     recordHistory();
+    // Reordering moves the clip, so the captions, the text overlays,
+    // the audio track and the overlays move with it, the same way
+    // they do for the other edits. Items sitting on the moved clip
+    // travel with it, items in the stretch it crossed shift the
+    // other way by its length, and the rest stay put. An audio clip
+    // or an overlay that only survives as one piece of a split
+    // keeps the selection on that piece, and one that is gone
+    // clears it.
+    const oldStart = selected.start;
+    const oldEnd = selected.start + clipDuration(selected);
+    const newStart = packClips(next)[idx + direction].start;
     setClips(next);
+    setCaptions((prev) => moveTimedItems(prev, oldStart, oldEnd, newStart));
+    setOverlays((prev) => moveTimedItems(prev, oldStart, oldEnd, newStart));
+    const nextAudio = moveAudioClips(audioClipsRef.current, oldStart, oldEnd, newStart, clips);
+    setAudioClips(nextAudio);
+    setSelectedAudioId(followSelection(audioClipsRef.current, nextAudio, selectedAudioId, playhead));
+    const nextPips = movePips(pipsRef.current, oldStart, oldEnd, newStart, clips);
+    setPips(nextPips);
+    setSelectedPipId(followSelection(pipsRef.current, nextPips, selectedPipId, playhead));
   }
 
   // Turn the crossfade on a join on or off. The marker between two

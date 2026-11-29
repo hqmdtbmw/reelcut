@@ -8,6 +8,7 @@ import {
   cutdownPips,
   insertPips,
   makePipClip,
+  movePips,
   pipClipSourceIn,
   pipFileOffset,
   pipRateSegments,
@@ -534,4 +535,75 @@ test("an overlay straddling the insert point splits and the second half moves la
   assert.equal(list[1].sourceIn, 2);
   assert.equal(list[1].position, "bottom-right");
   assert.equal(list[1].size, "medium");
+});
+
+// Moving a video clip later moves the overlays with it. The clip
+// moves from 0 to 10 to 6 to 16, so an overlay on it shifts 6
+// seconds later and one in the stretch it crossed shifts 10
+// seconds earlier. One straddling the edge splits in two, so each
+// half stays over the picture it belonged to.
+test("moving a clip later moves the overlays with it", () => {
+  const list = movePips(
+    [
+      makePipClip("pip-1", "facecam.mp4", null, 11, 2, "bottom-right", "medium", 2),
+      makePipClip("pip-2", "facecam.mp4", null, 2, 2, "top-left", "small", 2),
+      makePipClip("pip-3", "facecam.mp4", null, 8, 4, "bottom-right", "medium", 4),
+    ],
+    0,
+    10,
+    6,
+    [],
+  );
+  assert.deepEqual(
+    list.map((c) => [c.id, c.start, c.duration, c.sourceIn]),
+    [
+      ["pip-3-s1", 0, 2, 2],
+      ["pip-1", 1, 2, 0],
+      ["pip-2", 8, 2, 0],
+      ["pip-3", 14, 2, 0],
+    ],
+  );
+  // The second half of a split overlay keeps its corner and size.
+  assert.equal(list[0].position, "bottom-right");
+  assert.equal(list[0].size, "medium");
+});
+
+// Moving a video clip earlier is the mirror: the clip moves from
+// 16 to 20 to 0 to 4, so an overlay on it shifts 16 seconds
+// earlier and one in the stretch it crossed shifts 4 seconds
+// later.
+test("moving a clip earlier moves the overlays with it", () => {
+  const list = movePips(
+    [
+      makePipClip("pip-1", "facecam.mp4", null, 17, 2, "bottom-right", "medium", 2),
+      makePipClip("pip-2", "facecam.mp4", null, 2, 2, "bottom-right", "medium", 2),
+      makePipClip("pip-3", "facecam.mp4", null, 14, 4, "bottom-right", "medium", 4),
+    ],
+    16,
+    20,
+    0,
+    [],
+  );
+  assert.deepEqual(
+    list.map((c) => [c.id, c.start, c.duration, c.sourceIn]),
+    [
+      ["pip-3-s1", 0, 2, 2],
+      ["pip-1", 1, 2, 0],
+      ["pip-2", 6, 2, 0],
+      ["pip-3", 18, 2, 0],
+    ],
+  );
+});
+
+// An overlay past the stretch a clip crossed stays exactly where
+// it was, and a move that goes nowhere leaves the list alone.
+test("moving a clip with no overlays on it changes nothing else", () => {
+  const list = movePips([pip(17, 2)], 10, 16, 0, []);
+  assert.deepEqual(
+    list.map((c) => [c.id, c.start, c.duration]),
+    [["pip-1", 17, 2]],
+  );
+  const same = [pip(2, 2)];
+  assert.equal(movePips(same, 0, 10, 0, []), same);
+  assert.equal(movePips([], 0, 10, 6, []).length, 0);
 });

@@ -793,6 +793,82 @@ export function insertTimedItems(items, at, duration) {
   });
 }
 
+// The edges a reorder cuts the timeline at: the edges of the clip
+// that moved and the edges of where it landed. An item crossing one
+// of these edges is split there first, so each piece sits in one
+// stretch of the old timeline and moves as one piece.
+function moveBoundaries(oldStart, oldEnd, newStart) {
+  const len = oldEnd - oldStart;
+  const bounds = [oldStart, oldEnd, newStart, newStart + len];
+  return [...new Set(bounds)].sort((a, b) => a - b);
+}
+
+// Where one point on the old timeline lands after a reorder. A
+// point inside the moved clip travels with it, a point in the
+// stretch the clip crossed shifts the other way by the clip's
+// length, and a point anywhere else stays put. The end of the moved
+// clip and the start of the crossed stretch share a point, so a
+// caller must map a piece by its start, never by its end: the end
+// of the moved clip lands at the far end of where it moved to, not
+// at the start of the stretch it left behind.
+function movePoint(t, oldStart, oldEnd, newStart) {
+  const len = oldEnd - oldStart;
+  const delta = newStart - oldStart;
+  if (t >= oldStart && t < oldEnd) return t + delta;
+  if (delta > 0 && t >= oldEnd && t < newStart + len) return t - len;
+  if (delta < 0 && t >= newStart && t < oldStart) return t + len;
+  return t;
+}
+
+// Split one timed interval at every reorder boundary inside it,
+// then move each piece to where its stretch of the timeline went.
+// A piece is mapped by its start, since the map jumps at the
+// boundaries, and the piece keeps its length. Pieces that end up
+// with no length go away, and the pieces come back in timeline
+// order, since a piece that travelled with the moved clip can land
+// after a piece that shifted the other way.
+function moveIntervalPieces(start, end, oldStart, oldEnd, newStart) {
+  const bounds = moveBoundaries(oldStart, oldEnd, newStart).filter(
+    (b) => b > start && b < end,
+  );
+  const cuts = [start, ...bounds, end];
+  const out = [];
+  for (let i = 0; i < cuts.length - 1; i += 1) {
+    const pieceStart = cuts[i];
+    const pieceEnd = cuts[i + 1];
+    if (pieceEnd <= pieceStart) continue;
+    const shift = movePoint(pieceStart, oldStart, oldEnd, newStart) - pieceStart;
+    out.push([pieceStart + shift, pieceEnd + shift]);
+  }
+  return out.sort((a, b) => a[0] - b[0]);
+}
+
+// Move timed items (captions, text overlays) to match a reorder.
+// An item sitting on the moved clip travels with it, one in the
+// stretch the clip crossed shifts the other way by the clip's
+// length, and the rest stay put. An item straddling the edge of the
+// moved clip splits in two, the same way a cut splits an audio clip
+// or an overlay, so each half stays over the picture it belonged to
+// instead of stretching across the join. Both halves keep the same
+// text, since they are the same words, just sitting over two
+// different shots now.
+export function moveTimedItems(items, oldStart, oldEnd, newStart) {
+  if (!items.length || !(oldEnd > oldStart) || newStart === oldStart) return items;
+  const out = [];
+  for (const item of items) {
+    for (const [start, end] of moveIntervalPieces(
+      item.start,
+      item.end,
+      oldStart,
+      oldEnd,
+      newStart,
+    )) {
+      out.push({ ...item, start, end });
+    }
+  }
+  return out.sort((a, b) => a.start - b.start);
+}
+
 // Undo and redo. A history entry is a snapshot of the whole edit:
 // the clips, the text overlays, the captions, the audio track and
 // the music. Snapshots copy the clip and overlay objects, but the
@@ -1104,6 +1180,34 @@ export function insertAudioClips(clips, at, duration, videoClips) {
   return pieces.map((clip) =>
     clip.start >= at ? { ...clip, start: clip.start + duration } : clip,
   );
+}
+
+// Move audio clips to match a reorder, the same way the captions
+// move. A clip sitting on the moved clip travels with it, one in
+// the stretch the clip crossed shifts the other way by the clip's
+// length, and the rest stay put. A clip straddling the edge of the
+// moved clip is split there first, so the part after the edge
+// resumes from the right spot in its file, the same way the cut
+// helpers split it. Pass the video clips from before the move, so
+// the split counts the speed under it; without them the trim counts
+// at normal speed. This is the mirror of shiftAudioClips and
+// insertAudioClips: a cut pulls later clips earlier, an insert
+// pushes them later, a reorder swaps the two stretches.
+export function moveAudioClips(clips, oldStart, oldEnd, newStart, videoClips) {
+  if (!clips.length || !(oldEnd > oldStart) || newStart === oldStart) return clips;
+  const bounds = moveBoundaries(oldStart, oldEnd, newStart);
+  const out = [];
+  for (const clip of clips) {
+    let pieces = [clip];
+    for (const b of bounds) {
+      pieces = splitAudioClips(pieces, b, videoClips);
+    }
+    for (const piece of pieces) {
+      const shift = movePoint(piece.start, oldStart, oldEnd, newStart) - piece.start;
+      out.push({ ...piece, start: piece.start + shift });
+    }
+  }
+  return out.sort((a, b) => a.start - b.start);
 }
 
 // Keep only the first target seconds of the audio track. Clips past
