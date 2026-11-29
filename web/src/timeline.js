@@ -167,12 +167,16 @@ export function adjustClipEffect(clips, id, key, delta) {
 // between them, instead of a straight cut. The dissolve sits on
 // the join itself: half of it runs over the end of the outgoing
 // clip and half over the start of the incoming one, so the total
-// length of the edit does not change. The clips sit back to back
-// with no spare frames, so during the first half the incoming
-// clip holds its first frame while the outgoing one plays, and
-// during the second half the outgoing clip holds its last frame
-// while the incoming one plays. That is the honest limit of a
-// dissolve without handles, and it still reads as a crossfade.
+// length of the edit does not change. Both clips play through the
+// window, so the dissolve blends two moving pictures instead of
+// holding a still frame on one side. The clips sit back to back
+// with no spare frames, so each side replays its edge seconds
+// under the other clip: the incoming clip plays its first seconds
+// before the join, the outgoing clip replays its last seconds
+// after it. The edge seconds play twice, once under the other
+// clip and once on their own, so the picture steps back at the
+// join, where both sides sit at half strength. That is the honest
+// limit of a dissolve without handles.
 
 // The length a crossfade starts at when you add one, and the
 // longest one allowed. A crossfade never runs longer than the
@@ -260,22 +264,51 @@ export function crossfadeGainAtTime(packed, time) {
   return 1;
 }
 
-// Which side of a dissolve a clip sits on, and the frozen frame
-// the other clip in the join needs. A clip on the left of the join
-// dissolves into the next clip, so the other side shows the next
-// clip's first frame. A clip on the right dissolves out of the
-// previous clip, so the other side shows the previous clip's last
-// frame. The two sides need different frozen frames, which is why
-// the preview and the export keep one video element per side: a
-// clip with a dissolve on both sides never has to swap a clip
-// mid-dissolve and draw a stale frame.
-export function blendOtherClip(clip, blend) {
+// Which side of a dissolve a clip sits on, and the frame the
+// other clip in the join shows at a point on the timeline. The
+// other clip plays live through the window instead of holding a
+// still frame. A clip on the left of the join dissolves into the
+// next clip, so the other side plays the next clip's first
+// seconds under it, from the start of the window to the join. A
+// clip on the right dissolves out of the previous clip, so the
+// other side replays the previous clip's last seconds under it,
+// from the join to the end of the window. The two sides need
+// different live frames, which is why the preview and the export
+// keep one video element per side: a clip with a dissolve on both
+// sides never has to swap a clip mid-dissolve and draw a stale
+// frame. The time has to sit in the half of the window where the
+// other clip shows, the first half for the next clip and the
+// second half for the previous one, since that is the half the
+// caller is drawing.
+export function blendOtherClip(clip, blend, time) {
   if (!clip || !blend) return null;
   if (clip.id === blend.left.id) {
-    return { other: blend.right, frozen: blend.right.sourceIn, side: "left" };
+    const windowStart = blend.join - blend.duration / 2;
+    return {
+      other: blend.right,
+      sourceTime: Math.min(
+        Math.max(0, blend.right.sourceOut - 0.05),
+        blend.right.sourceIn + Math.max(0, time - windowStart) * blend.right.speed,
+      ),
+      side: "left",
+    };
   }
   if (clip.id === blend.right.id) {
-    return { other: blend.left, frozen: Math.max(0, blend.left.sourceOut - 0.05), side: "right" };
+    // The previous clip replays its last seconds, so it starts
+    // half a dissolve before its last frame and reaches it at
+    // the end of the window.
+    const replayStart = Math.max(
+      0,
+      blend.left.sourceOut - (blend.duration / 2) * blend.left.speed,
+    );
+    return {
+      other: blend.left,
+      sourceTime: Math.min(
+        Math.max(0, blend.left.sourceOut - 0.05),
+        replayStart + Math.max(0, time - blend.join) * blend.left.speed,
+      ),
+      side: "right",
+    };
   }
   return null;
 }

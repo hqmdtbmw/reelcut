@@ -116,40 +116,95 @@ test("the sound dissolves with the picture over a join", () => {
   assert.equal(crossfadeGainAtTime(packedThree, 20), 0.5);
 });
 
-test("each side of a dissolve needs its own frozen frame", () => {
+test("each side of a dissolve plays its own live picture", () => {
   const clips = setAllTransitionsIn(threeClips(), 1);
   const packed = packClips(clips);
   const middle = packed[1];
   // The first dissolve window: the middle clip sits on the right,
-  // so the other side shows the first clip's last frame.
-  const first = crossfadeAtTime(packed, 9.75);
+  // so the other side replays the first clip's last seconds. A
+  // quarter of a second into the second half of the window the
+  // replay has run a quarter of a second past its start, half a
+  // second before the first clip's last frame.
+  const first = crossfadeAtTime(packed, 10.25);
   assert.equal(first.left.id, "a");
   assert.equal(first.right.id, "b");
-  assert.deepEqual(blendOtherClip(middle, first), {
+  assert.deepEqual(blendOtherClip(middle, first, 10.25), {
     other: packed[0],
-    frozen: 9.95,
+    sourceTime: 9.75,
     side: "right",
   });
   // The second dissolve window: the middle clip sits on the left,
-  // so the other side shows the third clip's first frame.
-  const second = crossfadeAtTime(packed, 20.25);
+  // so the other side plays the third clip's first seconds. A
+  // quarter of a second into the first half of the window the
+  // third clip is a quarter of a second in.
+  const second = crossfadeAtTime(packed, 19.75);
   assert.equal(second.left.id, "b");
   assert.equal(second.right.id, "c");
-  assert.deepEqual(blendOtherClip(middle, second), {
+  assert.deepEqual(blendOtherClip(middle, second, 19.75), {
     other: packed[2],
-    frozen: 0,
+    sourceTime: 0.25,
     side: "left",
   });
   // The two sides ask for different clips, so one element per side
   // never has to swap mid-clip.
   assert.notEqual(
-    blendOtherClip(middle, first).other.id,
-    blendOtherClip(middle, second).other.id,
+    blendOtherClip(middle, first, 10.25).other.id,
+    blendOtherClip(middle, second, 19.75).other.id,
   );
   // A clip that is not in the join, and no dissolve at all, give back null.
-  assert.equal(blendOtherClip(packed[0], second), null);
-  assert.equal(blendOtherClip(middle, null), null);
-  assert.equal(blendOtherClip(null, first), null);
+  assert.equal(blendOtherClip(packed[0], second, 19.75), null);
+  assert.equal(blendOtherClip(middle, null, 10.25), null);
+  assert.equal(blendOtherClip(null, first, 10.25), null);
+});
+
+test("both clips move through the dissolve instead of holding still", () => {
+  const clips = setTransitionIn(twoClips(), "b", 1);
+  const packed = packClips(clips);
+  // The window runs 9.5 to 10.5, the join sits at 10.
+  const blend = crossfadeAtTime(packed, 9.75);
+  // Before the join the incoming clip plays its first seconds
+  // under the outgoing one, starting on its first frame at the
+  // start of the window.
+  assert.equal(blendOtherClip(packed[0], blend, 9.5).sourceTime, 0);
+  assert.equal(blendOtherClip(packed[0], blend, 9.75).sourceTime, 0.25);
+  assert.equal(blendOtherClip(packed[0], blend, 10).sourceTime, 0.5);
+  // After the join the outgoing clip replays its last seconds
+  // under the incoming one, starting half a second before its
+  // last frame and reaching it at the end of the window.
+  assert.equal(blendOtherClip(packed[1], blend, 10).sourceTime, 9.5);
+  assert.equal(blendOtherClip(packed[1], blend, 10.25).sourceTime, 9.75);
+  assert.equal(blendOtherClip(packed[1], blend, 10.49).sourceTime, 9.95);
+  // The edge seconds move at the clip's own speed: a clip playing
+  // at double speed covers twice as much of its file through the
+  // same window.
+  const sped = setTransitionIn(
+    [
+      { ...makeClip("a", "a.mp4", null, 10), speed: 1 },
+      { ...makeClip("b", "b.mp4", null, 10), speed: 2 },
+    ],
+    "b",
+    1,
+  );
+  const spedPacked = packClips(sped);
+  const spedBlend = crossfadeAtTime(spedPacked, 9.75);
+  assert.equal(blendOtherClip(spedPacked[0], spedBlend, 9.75).sourceTime, 0.5);
+  // A trimmed clip plays from its real trim points, not from the
+  // start of its file: the incoming clip starts at its trim in,
+  // the outgoing one ends on its trim out. The trimmed clips run
+  // 8 seconds each, so the join sits at 8 and the window runs
+  // 7.5 to 8.5.
+  const trimmed = setTransitionIn(
+    [
+      { ...makeClip("a", "a.mp4", null, 10), sourceIn: 1, sourceOut: 9 },
+      { ...makeClip("b", "b.mp4", null, 10), sourceIn: 2, sourceOut: 10 },
+    ],
+    "b",
+    1,
+  );
+  const trimmedPacked = packClips(trimmed);
+  const trimmedBlend = crossfadeAtTime(trimmedPacked, 7.75);
+  assert.equal(blendOtherClip(trimmedPacked[0], trimmedBlend, 7.75).sourceTime, 2.25);
+  assert.equal(blendOtherClip(trimmedPacked[1], trimmedBlend, 8.25).sourceTime, 8.75);
 });
 
 test("fade in and out opacity ramps at the ends and holds in the middle", () => {
