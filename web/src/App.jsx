@@ -80,6 +80,7 @@ import { drawCovered, drawFrameOverlays, frameFilename, seekVideoTo } from "./fr
 import { exportProgressLine, exportProgressPercent } from "./exportProgress.js";
 import { buildExportAudio, setExportClipVolume, stopExportAudio } from "./exportAudio.js";
 import { captionsFromEvent } from "./autoCaptions.js";
+import { normaliseCaption, updateCaption } from "./captions.js";
 import {
   PIP_POSITIONS,
   PIP_SIZES,
@@ -134,6 +135,9 @@ export default function App() {
   const exportCancelRef = useRef(false);
   const [overlayDraft, setOverlayDraft] = useState({ text: "", start: 0, end: 3, position: "Bottom" });
   const [captionDraft, setCaptionDraft] = useState({ text: "", start: 0, end: 3 });
+  // The caption being fixed in the panel, or null when none is.
+  // It holds the row index plus the text and times as typed.
+  const [editingCaption, setEditingCaption] = useState(null);
   // Whether the browser is listening for captions right now, and the
   // plain words line under the button while it listens.
   const [listening, setListening] = useState(false);
@@ -3313,7 +3317,7 @@ export default function App() {
             <p className="hint">
               Type captions here, press Listen and caption and it will listen while the video plays (Chrome only), or tell
               the agent "add captions" and it will listen the same way, or "add a caption hello there" to drop one at the
-              playhead.
+              playhead. Click Edit on a caption to fix the words or the timing.
             </p>
             <div className="row">
               {listening ? (
@@ -3365,30 +3369,85 @@ export default function App() {
                 className="primary"
                 disabled={!captionDraft.text.trim()}
                 onClick={() => {
+                  const caption = normaliseCaption(captionDraft, total);
+                  if (!caption) return;
                   recordHistory();
-                  setCaptions((prev) => [...prev, { text: captionDraft.text.trim(), start: captionDraft.start, end: Math.max(captionDraft.end, captionDraft.start + 0.5) }]);
+                  setCaptions((prev) => [...prev, caption]);
                   setCaptionDraft({ ...captionDraft, text: "" });
                 }}
               >
                 Add caption
               </button>
             </div>
-            {captions.map((c, i) => (
-              <div className="overlay-row" key={`${c.start}-${i}`}>
-                <span>
-                  "{c.text}" · {formatTime(c.start)} to {formatTime(c.end)}
-                </span>
-                <button
-                  type="button"
-                  onClick={() => {
-                    recordHistory();
-                    setCaptions(captions.filter((_, j) => j !== i));
-                  }}
-                >
-                  Remove
-                </button>
-              </div>
-            ))}
+            {captions.map((c, i) =>
+              editingCaption && editingCaption.index === i ? (
+                <div className="overlay-row" key={`${c.start}-${i}`}>
+                  <span>
+                    <input
+                      type="text"
+                      aria-label="Caption text"
+                      value={editingCaption.text}
+                      onChange={(e) => setEditingCaption({ ...editingCaption, text: e.target.value })}
+                    />
+                    <input
+                      type="number"
+                      aria-label="Caption starts at, in seconds"
+                      min={0}
+                      step={0.5}
+                      value={editingCaption.start}
+                      onChange={(e) =>
+                        setEditingCaption({ ...editingCaption, start: parseFloat(e.target.value) || 0 })
+                      }
+                    />
+                    <input
+                      type="number"
+                      aria-label="Caption ends at, in seconds"
+                      min={0}
+                      step={0.5}
+                      value={editingCaption.end}
+                      onChange={(e) =>
+                        setEditingCaption({ ...editingCaption, end: parseFloat(e.target.value) || 0 })
+                      }
+                    />
+                  </span>
+                  <button
+                    type="button"
+                    disabled={!editingCaption.text.trim()}
+                    onClick={() => {
+                      const next = updateCaption(captions, editingCaption.index, editingCaption, total);
+                      if (next !== captions) {
+                        recordHistory();
+                        setCaptions(next);
+                      }
+                      setEditingCaption(null);
+                    }}
+                  >
+                    Save
+                  </button>
+                  <button type="button" onClick={() => setEditingCaption(null)}>
+                    Cancel
+                  </button>
+                </div>
+              ) : (
+                <div className="overlay-row" key={`${c.start}-${i}`}>
+                  <span>
+                    "{c.text}" · {formatTime(c.start)} to {formatTime(c.end)}
+                  </span>
+                  <button type="button" onClick={() => setEditingCaption({ index: i, text: c.text, start: c.start, end: c.end })}>
+                    Edit
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      recordHistory();
+                      setCaptions(captions.filter((_, j) => j !== i));
+                    }}
+                  >
+                    Remove
+                  </button>
+                </div>
+              ),
+            )}
           </div>
         </div>
       </div>
