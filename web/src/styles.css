@@ -227,6 +227,31 @@ header.top p {
   min-width: 120px;
 }
 
+.export-size {
+  display: flex;
+  gap: 12px;
+  align-items: center;
+  border: 1px solid #e5e5e5;
+  border-radius: 8px;
+  padding: 6px 12px;
+  margin: 0;
+  font-size: 13px;
+}
+
+.export-size legend {
+  font-size: 12px;
+  color: var(--muted);
+  padding: 0 4px;
+}
+
+.export-size label {
+  display: flex;
+  gap: 4px;
+  align-items: center;
+  cursor: pointer;
+  white-space: nowrap;
+}
+
 .time-readout {
   font-variant-numeric: tabular-nums;
   color: var(--muted);

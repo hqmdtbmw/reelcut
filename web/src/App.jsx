@@ -75,6 +75,7 @@ import {
 } from "./timeline.js";
 import { EXAMPLE_COMMANDS, clampSeek, parseCommand } from "./agent.js";
 import { PROJECT_STORAGE_KEY, matchProjectFiles, parseProject, serialiseProject } from "./project.js";
+import { DEFAULT_EXPORT_SIZE, exportBitrate, exportDimensions } from "./exportSize.js";
 import { buildExportAudio, setExportClipVolume, stopExportAudio } from "./exportAudio.js";
 import {
   PIP_POSITIONS,
@@ -116,6 +117,9 @@ export default function App() {
   const [overlays, setOverlays] = useState([]);
   const [captions, setCaptions] = useState([]);
   const [vertical, setVertical] = useState(false);
+  // The export size, 720p or 1080p. It is saved with the edit,
+  // so a project you come back to exports at the size you picked.
+  const [exportSize, setExportSize] = useState(DEFAULT_EXPORT_SIZE);
   const [agentSay, setAgentSay] = useState("");
   const [command, setCommand] = useState("");
   const [busy, setBusy] = useState("");
@@ -230,6 +234,7 @@ export default function App() {
       pips: saved.pips,
     });
     setVertical(saved.vertical);
+    setExportSize(saved.exportSize);
     setTimelineZoom(saved.timelineZoom);
     setPlayhead(Math.min(saved.playhead, totalDuration(saved.clips)));
     setSavedProject(true);
@@ -299,6 +304,7 @@ export default function App() {
             pips,
             playhead: playheadRef.current,
             vertical,
+            exportSize,
             timelineZoom,
           }),
         ),
@@ -307,7 +313,7 @@ export default function App() {
       // Storage full or unavailable in this browser, the edit
       // just is not saved this time.
     }
-  }, [clips, overlays, captions, audioClips, music, pips, vertical, timelineZoom]);
+  }, [clips, overlays, captions, audioClips, music, pips, vertical, exportSize, timelineZoom]);
 
   // Load the Rust core compiled to WebAssembly. If it fails to load,
   // the app keeps working on the JavaScript mirror in timeline.js.
@@ -888,6 +894,7 @@ export default function App() {
     setPlayhead(0);
     setPlaying(false);
     setVertical(false);
+    setExportSize(DEFAULT_EXPORT_SIZE);
     setTimelineZoom(TIMELINE_ZOOM_DEFAULT);
     setMissingFiles([]);
     setSavedProject(false);
@@ -1915,8 +1922,7 @@ export default function App() {
     }
     setExportProgress(0);
     setPlaying(false);
-    const width = vertical ? 1080 : 1920;
-    const height = vertical ? 1920 : 1080;
+    const { width, height } = exportDimensions(vertical, exportSize);
     const canvas = document.createElement("canvas");
     canvas.width = width;
     canvas.height = height;
@@ -2001,7 +2007,7 @@ export default function App() {
     const mime = MediaRecorder.isTypeSupported("video/webm;codecs=vp9,opus")
       ? "video/webm;codecs=vp9,opus"
       : "video/webm";
-    const recorder = new MediaRecorder(stream, { mimeType: mime, videoBitsPerSecond: 8_000_000 });
+    const recorder = new MediaRecorder(stream, { mimeType: mime, videoBitsPerSecond: exportBitrate(exportSize) });
     const chunks = [];
     recorder.ondataavailable = (e) => {
       if (e.data.size) chunks.push(e.data);
@@ -2417,6 +2423,29 @@ export default function App() {
                 Add clips
               </span>
             </label>
+            <fieldset className="export-size">
+              <legend>Export size</legend>
+              <label>
+                <input
+                  type="radio"
+                  name="export-size"
+                  value="720p"
+                  checked={exportSize === "720p"}
+                  onChange={() => setExportSize("720p")}
+                />
+                720p, smaller file
+              </label>
+              <label>
+                <input
+                  type="radio"
+                  name="export-size"
+                  value="1080p"
+                  checked={exportSize === "1080p"}
+                  onChange={() => setExportSize("1080p")}
+                />
+                1080p, sharpest
+              </label>
+            </fieldset>
             <button type="button" className="primary" onClick={exportVideo} disabled={!clips.length || exportProgress !== null}>
               {exportProgress !== null ? `Exporting ${exportProgress}%` : "Export video"}
             </button>
