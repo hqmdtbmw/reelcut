@@ -894,11 +894,14 @@ export default function App() {
     setAgentSay(`Duplicated ${selected.name}. The copy sits right after it.`);
   }
 
-  function moveSelected(direction) {
-    if (!selected) return;
-    const idx = packed.findIndex((c) => c.id === selected.id);
-    const next = moveClip(clips, selected.id, idx + direction);
-    if (next === clips) return;
+  // Move one clip to a new spot in the order, and take its
+  // captions, text overlays, audio track and picture in picture
+  // overlays with it. The move buttons and the agent bar both
+  // use this, so undo covers both the same way. Returns false
+  // when the spot is out of range and nothing moved.
+  function moveClipTo(clip, newIndex) {
+    const next = moveClip(clips, clip.id, newIndex);
+    if (next === clips) return false;
     recordHistory();
     // Reordering moves the clip, so the captions, the text overlays,
     // the audio track and the overlays move with it, the same way
@@ -908,9 +911,9 @@ export default function App() {
     // or an overlay that only survives as one piece of a split
     // keeps the selection on that piece, and one that is gone
     // clears it.
-    const oldStart = selected.start;
-    const oldEnd = selected.start + clipDuration(selected);
-    const newStart = packClips(next)[idx + direction].start;
+    const oldStart = clip.start;
+    const oldEnd = clip.start + clipDuration(clip);
+    const newStart = packClips(next)[newIndex].start;
     setClips(next);
     setCaptions((prev) => moveTimedItems(prev, oldStart, oldEnd, newStart));
     setOverlays((prev) => moveTimedItems(prev, oldStart, oldEnd, newStart));
@@ -920,6 +923,13 @@ export default function App() {
     const nextPips = movePips(pipsRef.current, oldStart, oldEnd, newStart, clips);
     setPips(nextPips);
     setSelectedPipId(followSelection(pipsRef.current, nextPips, selectedPipId, playhead));
+    return true;
+  }
+
+  function moveSelected(direction) {
+    if (!selected) return;
+    const idx = packed.findIndex((c) => c.id === selected.id);
+    moveClipTo(selected, idx + direction);
   }
 
   // Turn the crossfade on a join on or off. The marker between two
@@ -1340,6 +1350,38 @@ export default function App() {
         setPips(insertPips(pipsRef.current, at, len, clips));
         setSelectedId(next[idx + 1].id);
         setAgentSay(`Duplicated ${clip.name}. The copy sits right after it.`);
+        return;
+      }
+      case "move-clip": {
+        const { clip, error } = resolveCommandClip(parsed.index, "move it");
+        if (error) return setAgentSay(error);
+        const idx = packed.findIndex((c) => c.id === clip.id);
+        const target =
+          parsed.to === "left"
+            ? idx - 1
+            : parsed.to === "right"
+              ? idx + 1
+              : parsed.to === "front"
+                ? 0
+                : packed.length - 1;
+        const who = parsed.index === -1 ? "it" : `clip ${parsed.index + 1}`;
+        const Who = parsed.index === -1 ? "It" : `Clip ${parsed.index + 1}`;
+        if ((parsed.to === "left" || parsed.to === "front") && idx === 0) {
+          return setAgentSay(`${Who} is already first, so there is nowhere to move it.`);
+        }
+        if ((parsed.to === "right" || parsed.to === "end") && idx === packed.length - 1) {
+          return setAgentSay(`${Who} is already last, so there is nowhere to move it.`);
+        }
+        moveClipTo(clip, target);
+        const where =
+          parsed.to === "left"
+            ? "one place left"
+            : parsed.to === "right"
+              ? "one place right"
+              : parsed.to === "front"
+                ? "to the front"
+                : "to the end";
+        setAgentSay(`Moved ${who} ${where}.`);
         return;
       }
       case "add-text": {

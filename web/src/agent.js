@@ -26,6 +26,10 @@
 //   { kind: "duplicate-clip", index }
 // "duplicate this clip" and "copy clip 2" copy a clip and put
 // the copy right after it. An index of -1 means the selected clip.
+//   { kind: "move-clip", index, to }
+// "move this clip left", "move clip 2 to the front", "move the
+// second clip right". "to" is "left", "right", "front" or "end".
+// An index of -1 means the selected clip.
 //   { kind: "add-text", text, start, end }
 //   { kind: "mute" } | { kind: "set-volume", volume }
 //   { kind: "mute-clip", index } | { kind: "unmute-clip", index }
@@ -175,6 +179,49 @@ export function parseCommand(rawText, context = {}) {
   }
   if (/(?:duplicate|copy) (?:this|the selected|that) clip/.test(text)) {
     return { kind: "duplicate-clip", index: context.selectedIndex ?? -1 };
+  }
+
+  // Reordering: "move this clip left", "move clip 2 right",
+  // "move the second clip to the front", "move this clip to the
+  // end". "left" and "earlier" mean one place earlier, "right"
+  // and "later" one place later. A number or an ordinal names
+  // the clip, otherwise it is the selected one, so an index of
+  // -1 means whichever clip is selected and the app sorts it out.
+  const ORDINALS = {
+    first: 0,
+    second: 1,
+    third: 2,
+    fourth: 3,
+    fifth: 4,
+    sixth: 5,
+    seventh: 6,
+    eighth: 7,
+    ninth: 8,
+    tenth: 9,
+  };
+  if (/move/.test(text) && /clip/.test(text) && !/picture in picture/.test(text)) {
+    const named = text.match(/clip (\d+)/);
+    const ordinal = text.match(/(first|second|third|fourth|fifth|sixth|seventh|eighth|ninth|tenth) clip/);
+    const thisClip = /(?:this|the selected|that) clip/.test(text);
+    if (named || ordinal || thisClip) {
+      const index = named
+        ? parseInt(named[1], 10) - 1
+        : ordinal
+          ? ORDINALS[ordinal[1]]
+          : context.selectedIndex ?? -1;
+      if (/to the (front|start|beginning)/.test(text)) {
+        return { kind: "move-clip", index, to: "front" };
+      }
+      if (/to the (end|back)/.test(text)) {
+        return { kind: "move-clip", index, to: "end" };
+      }
+      if (/\b(left|earlier)\b/.test(text)) {
+        return { kind: "move-clip", index, to: "left" };
+      }
+      if (/\b(right|later)\b/.test(text)) {
+        return { kind: "move-clip", index, to: "right" };
+      }
+    }
   }
 
   const addText = rawText.match(/add (?:text|title|words?)[ "“'](.+?)[ "”']?(?: from (\d+(?:\.\d+)?) ?(?:s|seconds?)? ?(?:to|-) ?(\d+(?:\.\d+)?))?\s*$/i);
@@ -369,6 +416,7 @@ export const EXAMPLE_COMMANDS = [
   "split at 10 seconds",
   "trim this clip to the playhead",
   "duplicate this clip",
+  "move this clip left",
   "add text hello world from 2 to 5",
   "mute it",
   "mute this clip",

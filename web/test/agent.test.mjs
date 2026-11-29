@@ -119,6 +119,40 @@ test("duplicate a clip", () => {
   assert.deepEqual(parseCommand("copy clip 2"), { kind: "duplicate-clip", index: 1 });
 });
 
+test("move a clip left or right", () => {
+  assert.deepEqual(parseCommand("move this clip left"), { kind: "move-clip", index: -1, to: "left" });
+  assert.deepEqual(parseCommand("move this clip right"), { kind: "move-clip", index: -1, to: "right" });
+  assert.deepEqual(parseCommand("move this clip earlier"), { kind: "move-clip", index: -1, to: "left" });
+  assert.deepEqual(parseCommand("move this clip later"), { kind: "move-clip", index: -1, to: "right" });
+  assert.deepEqual(parseCommand("move clip 2 left"), { kind: "move-clip", index: 1, to: "left" });
+  assert.deepEqual(parseCommand("move clip 3 right"), { kind: "move-clip", index: 2, to: "right" });
+  assert.deepEqual(parseCommand("move the second clip left"), { kind: "move-clip", index: 1, to: "left" });
+  assert.deepEqual(parseCommand("move the first clip right"), { kind: "move-clip", index: 0, to: "right" });
+  assert.deepEqual(parseCommand("move the selected clip left", { selectedIndex: 2 }), {
+    kind: "move-clip",
+    index: 2,
+    to: "left",
+  });
+});
+
+test("move a clip to the front or the end", () => {
+  assert.deepEqual(parseCommand("move this clip to the front"), { kind: "move-clip", index: -1, to: "front" });
+  assert.deepEqual(parseCommand("move this clip to the end"), { kind: "move-clip", index: -1, to: "end" });
+  assert.deepEqual(parseCommand("move this clip to the start"), { kind: "move-clip", index: -1, to: "front" });
+  assert.deepEqual(parseCommand("move this clip to the back"), { kind: "move-clip", index: -1, to: "end" });
+  assert.deepEqual(parseCommand("move clip 2 to the front"), { kind: "move-clip", index: 1, to: "front" });
+  assert.deepEqual(parseCommand("move clip 2 to the end"), { kind: "move-clip", index: 1, to: "end" });
+  assert.deepEqual(parseCommand("move the third clip to the end"), { kind: "move-clip", index: 2, to: "end" });
+  assert.deepEqual(parseCommand("move the first clip to the front"), { kind: "move-clip", index: 0, to: "front" });
+});
+
+test("moving the picture in picture is not moving a clip", () => {
+  assert.deepEqual(parseCommand("move the picture in picture to the top left"), {
+    kind: "move-pip",
+    position: "top-left",
+  });
+});
+
 test("add text with timing", () => {
   const parsed = parseCommand("add text hello world from 2 to 5");
   assert.equal(parsed.kind, "add-text");
