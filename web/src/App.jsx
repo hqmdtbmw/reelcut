@@ -67,6 +67,7 @@ import {
   undoHistory,
 } from "./timeline.js";
 import { EXAMPLE_COMMANDS, clampSeek, parseCommand } from "./agent.js";
+import { PROJECT_STORAGE_KEY, matchProjectFiles, parseProject, serialiseProject } from "./project.js";
 import { buildExportAudio, setExportClipVolume, stopExportAudio } from "./exportAudio.js";
 import {
   PIP_POSITIONS,
@@ -119,6 +120,11 @@ export default function App() {
   const [selectedAudioId, setSelectedAudioId] = useState(null);
   const [pips, setPips] = useState([]);
   const [selectedPipId, setSelectedPipId] = useState(null);
+  // Files a restored edit is still waiting for, and whether this
+  // edit came back from the saved project in this browser.
+  const [missingFiles, setMissingFiles] = useState([]);
+  const [savedProject, setSavedProject] = useState(false);
+  const reattachInputRef = useRef(null);
 
   const videoRef = useRef(null);
   const transitionVideoRef = useRef(null);
@@ -179,6 +185,114 @@ export default function App() {
     };
   }
 
+  // Bring a saved edit back when the app opens. Only the edit is
+  // stored, never the files, so each clip comes back without its
+  // video and the panel below lists what to pick again. A saved
+  // project that does not parse is ignored and the app starts empty.
+  useEffect(() => {
+    let raw = null;
+    try {
+      raw = window.localStorage.getItem(PROJECT_STORAGE_KEY);
+    } catch {
+      raw = null;
+    }
+    if (!raw) return;
+    const saved = parseProject(raw);
+    if (!saved) return;
+    const empty =
+      !saved.clips.length &&
+      !saved.overlays.length &&
+      !saved.captions.length &&
+      !saved.audioClips.length &&
+      !saved.pips.length &&
+      !saved.music;
+    if (empty) return;
+    applySnapshot({
+      clips: saved.clips,
+      overlays: saved.overlays,
+      captions: saved.captions,
+      audioClips: saved.audioClips,
+      music: saved.music,
+      pips: saved.pips,
+    });
+    setVertical(saved.vertical);
+    setPlayhead(Math.min(saved.playhead, totalDuration(saved.clips)));
+    setSavedProject(true);
+    const missing = [];
+    for (const clip of saved.clips) {
+      missing.push({
+        kind: "clip",
+        id: clip.id,
+        name: clip.name,
+        fileName: clip.fileName,
+        fileSize: clip.fileSize,
+      });
+    }
+    for (const clip of saved.audioClips) {
+      missing.push({
+        kind: "audio",
+        id: clip.id,
+        name: clip.name,
+        fileName: clip.fileName,
+        fileSize: clip.fileSize,
+      });
+    }
+    for (const pip of saved.pips) {
+      missing.push({
+        kind: "overlay",
+        id: pip.id,
+        name: pip.name,
+        fileName: pip.fileName,
+        fileSize: pip.fileSize,
+      });
+    }
+    if (saved.music) {
+      missing.push({
+        kind: "music",
+        id: "music",
+        name: saved.music.name,
+        fileName: saved.music.fileName,
+        fileSize: saved.music.fileSize,
+      });
+    }
+    setMissingFiles(missing);
+    setAgentSay(
+      missing.length
+        ? `Welcome back, your edit is here. Pick ${missing.length} file${missing.length > 1 ? "s" : ""} again below and the clips slot back in.`
+        : "Welcome back, your edit is here, and all the files are already attached.",
+    );
+  }, []);
+
+  // Save the edit whenever it changes, so closing the page or
+  // reloading it brings the timeline back. Only the edit is
+  // stored, the files themselves stay on the computer. This effect
+  // is declared after the restore above, so on opening the app the
+  // saved project is read before anything is written back. The
+  // playhead is read from the ref, not watched, so playing the
+  // video does not rewrite the save on every frame.
+  useEffect(() => {
+    try {
+      window.localStorage.setItem(
+        PROJECT_STORAGE_KEY,
+        JSON.stringify(
+          serialiseProject({
+            clips,
+            overlays,
+            captions,
+            audioClips,
+            music,
+            pips,
+            playhead: playheadRef.current,
+            vertical,
+          }),
+        ),
+      );
+    } catch {
+      // Storage full or unavailable in this browser, the edit
+      // just is not saved this time.
+    }
+  }, [clips, overlays, captions, audioClips, music, pips, vertical]);
+
   // Load the Rust core compiled to WebAssembly. If it fails to load,
   // the app keeps working on the JavaScript mirror in timeline.js.
   useEffect(() => {
@@ -210,6 +324,13 @@ export default function App() {
     }
     const audio = musicAudioRef.current;
     if (!music) {
+      audio.pause();
+      audio.removeAttribute("src");
+      return;
+    }
+    if (!music.url) {
+      // A restored edit has the music settings but not the file
+      // yet, so there is nothing to play until it is picked again.
       audio.pause();
       audio.removeAttribute("src");
       return;
@@ -254,7 +375,7 @@ export default function App() {
         el.loop = true;
         els.set(clip.id, el);
       }
-      if (el.dataset.track !== clip.url) {
+      if (clip.url && el.dataset.track !== clip.url) {
         el.dataset.track = clip.url;
         el.src = clip.url;
       }
@@ -284,7 +405,7 @@ export default function App() {
   useEffect(() => {
     for (const clip of audioClips) {
       const el = audioElsRef.current.get(clip.id);
-      if (!el) continue;
+      if (!el || !clip.url) continue;
       const offset = playhead - clip.start;
       const active = offset >= 0 && offset < clip.duration;
       const rate = audioRateAtTime(packed, playhead);
@@ -306,9 +427,11 @@ export default function App() {
   }, [playing, playhead, audioClips, packed]);
 
   // Keep the preview video on the right clip and the right source time.
+  // A clip with no file yet has no video to show, it just waits
+  // until its file is picked again.
   useEffect(() => {
     const video = videoRef.current;
-    if (!video || !currentClip) return;
+    if (!video || !currentClip || !currentClip.url) return;
     if (video.dataset.clip !== currentClip.id) {
       video.dataset.clip = currentClip.id;
       video.src = currentClip.url;
@@ -336,7 +459,7 @@ export default function App() {
     const video = videoRef.current;
     const blendVideo = transitionVideoRef.current;
     const blendVideo2 = transitionVideo2Ref.current;
-    if (!video || !currentClip) {
+    if (!video || !currentClip || !currentClip.url) {
       if (blendVideo) blendVideo.style.opacity = "0";
       if (blendVideo2) blendVideo2.style.opacity = "0";
       return;
@@ -388,7 +511,7 @@ export default function App() {
     for (const pip of pips) {
       const el = pipVideoElsRef.current.get(pip.id);
       if (!el) continue;
-      if (el.dataset.track !== pip.url) {
+      if (pip.url && el.dataset.track !== pip.url) {
         el.dataset.track = pip.url;
         el.src = pip.url;
       }
@@ -425,7 +548,7 @@ export default function App() {
     let raf = 0;
     const tick = () => {
       const clip = clipAtTime(packClips(clipsRef.current), playheadRef.current);
-      if (!clip || !video) {
+      if (!clip || !clip.url || !video) {
         setPlaying(false);
         return;
       }
@@ -686,6 +809,68 @@ export default function App() {
     recordHistory();
     setMusic(null);
     setAgentSay("Removed the music.");
+  }
+
+  // Pick the files a restored edit is waiting for again. Each
+  // picked file is matched by name, preferring a size match, and
+  // slotted back into its clip, audio clip, overlay or music.
+  function reattachFiles(files) {
+    const picked = Array.from(files || []);
+    if (!picked.length) return;
+    const result = matchProjectFiles(picked, missingFiles);
+    const attachedCount = Object.keys(result.matched).length;
+    for (const [id, file] of Object.entries(result.matched)) {
+      const entry = missingFiles.find((m) => m.id === id);
+      if (!entry) continue;
+      const url = URL.createObjectURL(file);
+      if (entry.kind === "clip") {
+        setClips((prev) => prev.map((c) => (c.id === id ? { ...c, url, file } : c)));
+      } else if (entry.kind === "audio") {
+        setAudioClips((prev) => prev.map((c) => (c.id === id ? { ...c, url, file } : c)));
+      } else if (entry.kind === "overlay") {
+        setPips((prev) => prev.map((c) => (c.id === id ? { ...c, url, file } : c)));
+      } else if (entry.kind === "music") {
+        setMusic((prev) => (prev ? { ...prev, url, file } : prev));
+      }
+    }
+    setMissingFiles(result.missing);
+    if (!attachedCount) {
+      setAgentSay("Those files do not match anything in the saved edit. Check the names and try again.");
+      return;
+    }
+    if (result.missing.length) {
+      setAgentSay(
+        `Picked up ${attachedCount} file${attachedCount > 1 ? "s" : ""}. Still missing: ${result.missing.map((m) => m.name).join(", ")}.`,
+      );
+    } else {
+      setAgentSay(`Picked up ${attachedCount} file${attachedCount > 1 ? "s" : ""}. Everything is attached again.`);
+    }
+  }
+
+  // Clear the saved project and start from an empty timeline.
+  function startOver() {
+    try {
+      window.localStorage.removeItem(PROJECT_STORAGE_KEY);
+    } catch {
+      // Storage unavailable, the edit in memory is cleared anyway.
+    }
+    historyRef.current = makeHistory();
+    setHistoryVersion((v) => v + 1);
+    setClips([]);
+    setOverlays([]);
+    setCaptions([]);
+    setAudioClips([]);
+    setMusic(null);
+    setPips([]);
+    setSelectedId(null);
+    setSelectedAudioId(null);
+    setSelectedPipId(null);
+    setPlayhead(0);
+    setPlaying(false);
+    setVertical(false);
+    setMissingFiles([]);
+    setSavedProject(false);
+    setAgentSay("Started over. The saved edit is gone.");
   }
 
   // Add one or more audio files to the audio track. Each clip lands
@@ -1694,6 +1879,17 @@ export default function App() {
       setAgentSay("Import a video first, then export.");
       return;
     }
+    // A clip with no file yet cannot be drawn, it just waits for
+    // its file. Say so plainly instead of exporting black frames.
+    const missing = [
+      ...packed.filter((c) => !c.url),
+      ...audioClips.filter((c) => !c.url),
+      ...pips.filter((p) => !p.url),
+    ];
+    if (missing.length || (music && !music.url)) {
+      setAgentSay("Pick the missing files again first, then export. The clips without a file cannot be drawn yet.");
+      return;
+    }
     setExportProgress(0);
     setPlaying(false);
     const width = vertical ? 1080 : 1920;
@@ -2050,6 +2246,54 @@ export default function App() {
           </button>
         ))}
       </div>
+
+      {savedProject && (
+        <div className="panel saved-panel">
+          <h2>Your saved edit</h2>
+          <p className="hint">
+            Your edit saves itself in this browser as you work. The video files themselves are not stored, only
+            the edit, so pick them again after a reload or on a fresh browser.
+          </p>
+          {missingFiles.length ? (
+            <>
+              <p>These files need picking again:</p>
+              <ul className="missing-list">
+                {missingFiles.map((m) => (
+                  <li key={`${m.kind}-${m.id}`}>{m.name}</li>
+                ))}
+              </ul>
+              <input
+                type="file"
+                accept="video/*,audio/*"
+                multiple
+                ref={reattachInputRef}
+                style={{ display: "none" }}
+                onChange={(e) => {
+                  reattachFiles(e.target.files);
+                  e.target.value = "";
+                }}
+              />
+              <div className="row">
+                <button type="button" className="primary" onClick={() => reattachInputRef.current?.click()}>
+                  Pick the missing files
+                </button>
+                <button type="button" onClick={startOver}>
+                  Start over
+                </button>
+              </div>
+            </>
+          ) : (
+            <>
+              <p>All the files are attached. Nothing is missing.</p>
+              <div className="row">
+                <button type="button" onClick={startOver}>
+                  Start over
+                </button>
+              </div>
+            </>
+          )}
+        </div>
+      )}
 
       <div className="workspace">
         <div>

@@ -59,6 +59,7 @@ wasm-pack build --target web --out-dir ../web/src/wasm --out-name reelcut-core
 - Cutting the boring parts uses your captions: it finds the gaps longer than 3 seconds where nobody says anything and cuts them out, leaving half a second of breathing room on each side. Your captions, text overlays and picture in picture overlays move with the cuts.
 - Export renders the full sequence to a webm file through canvas and MediaRecorder, with overlays, captions, fades, per-clip volume and mute, and audio. The clip audio is in the export whether or not you added background music.
 - Vertical 9:16 and horizontal 16:9 output.
+- Your edit saves itself as you work, so closing the page or reloading it brings the timeline back. I only store the edit in your browser, not the video files themselves, so you pick them again after a reload and the clips slot back in where they were. There is a Start over button when you want a clean slate.
 
 ## What is next
 
