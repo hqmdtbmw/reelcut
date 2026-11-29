@@ -569,6 +569,14 @@ header.top p {
   background: var(--yellow);
 }
 
+.export-status {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  margin-top: 8px;
+  font-size: 14px;
+}
+
 footer {
   margin-top: 40px;
   color: var(--muted);

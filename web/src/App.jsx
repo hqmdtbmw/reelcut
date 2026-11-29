@@ -76,6 +76,7 @@ import {
 import { EXAMPLE_COMMANDS, clampSeek, parseCommand } from "./agent.js";
 import { PROJECT_STORAGE_KEY, matchProjectFiles, parseProject, serialiseProject } from "./project.js";
 import { DEFAULT_EXPORT_SIZE, exportBitrate, exportDimensions } from "./exportSize.js";
+import { exportProgressLine, exportProgressPercent } from "./exportProgress.js";
 import { buildExportAudio, setExportClipVolume, stopExportAudio } from "./exportAudio.js";
 import {
   PIP_POSITIONS,
@@ -124,6 +125,11 @@ export default function App() {
   const [command, setCommand] = useState("");
   const [busy, setBusy] = useState("");
   const [exportProgress, setExportProgress] = useState(null);
+  // Seconds recorded so far in the running export, for the plain
+  // words progress line. The cancel flag is a ref, not state, so
+  // the frame loop sees the click at once without re-rendering.
+  const [exportElapsed, setExportElapsed] = useState(0);
+  const exportCancelRef = useRef(false);
   const [overlayDraft, setOverlayDraft] = useState({ text: "", start: 0, end: 3, position: "Bottom" });
   const [captionDraft, setCaptionDraft] = useState({ text: "", start: 0, end: 3 });
   const [music, setMusic] = useState(null);
@@ -1904,6 +1910,14 @@ export default function App() {
     }
   }
 
+  // Stop a running export. The frame loop sees the flag on its
+  // next frame and breaks out, the recorder stops, and no file
+  // downloads. An export never changes the edit, so cancelling
+  // leaves it exactly as it was.
+  function cancelExport() {
+    exportCancelRef.current = true;
+  }
+
   async function exportVideo() {
     if (!packed.length) {
       setAgentSay("Import a video first, then export.");
@@ -1921,6 +1935,8 @@ export default function App() {
       return;
     }
     setExportProgress(0);
+    setExportElapsed(0);
+    exportCancelRef.current = false;
     setPlaying(false);
     const { width, height } = exportDimensions(vertical, exportSize);
     const canvas = document.createElement("canvas");
@@ -2101,6 +2117,9 @@ export default function App() {
           );
         }
         while (video.currentTime < clip.sourceOut - 0.05) {
+          // A cancel click stops the recording here, at the next
+          // frame, instead of waiting for the clip to finish.
+          if (exportCancelRef.current) break;
           const t = clipStart + (video.currentTime - clip.sourceIn) / clip.speed;
           // The sound dissolves with the picture, frame by frame:
           // the clip gain follows the clip's share of the dissolve,
@@ -2210,10 +2229,14 @@ export default function App() {
             }
           }
           elapsed = t;
-          setExportProgress(Math.min(100, Math.round((elapsed / total) * 100)));
+          setExportProgress(exportProgressPercent(elapsed, total));
+          setExportElapsed(elapsed);
           await nextFrame();
         }
         video.pause();
+        // A cancel click between clips stops the export here, so
+        // the next clip never starts recording.
+        if (exportCancelRef.current) break;
       }
     } finally {
       recorder.stop();
@@ -2222,8 +2245,17 @@ export default function App() {
       blendVideo2.pause();
       for (const pipVideo of pipVideos) pipVideo.pause();
       stopExportAudio(mix);
+      // Release the canvas capture once the recorder has stopped,
+      // so a cancelled or finished export leaves nothing running.
+      for (const track of stream.getTracks()) track.stop();
     }
     await done;
+    if (exportCancelRef.current) {
+      setExportProgress(null);
+      setExportElapsed(0);
+      setAgentSay("Export cancelled. Your edit is untouched.");
+      return;
+    }
     const blob = new Blob(chunks, { type: "video/webm" });
     const url = URL.createObjectURL(blob);
     const a = document.createElement("a");
@@ -2232,6 +2264,7 @@ export default function App() {
     a.click();
     setTimeout(() => URL.revokeObjectURL(url), 60_000);
     setExportProgress(null);
+    setExportElapsed(0);
     setAgentSay(`Exported your video as a webm file, ${(blob.size / 1_000_000).toFixed(1)} MB. It should be downloading now.`);
   }
 
@@ -2454,6 +2487,14 @@ export default function App() {
             <div className="progress">
               <div style={{ width: `${exportProgress}%` }} />
             </div>
+          )}
+          {exportProgress !== null && (
+            <p className="export-status">
+              <span>{exportProgressLine(exportElapsed, total)}</span>
+              <button type="button" onClick={cancelExport}>
+                Cancel
+              </button>
+            </p>
           )}
 
           <div className="timeline">
