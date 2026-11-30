@@ -524,3 +524,12 @@ test("save this frame", () => {
   assert.deepEqual(parseCommand("save this frame as a png"), { kind: "save-frame" });
   assert.deepEqual(parseCommand("save the frame"), { kind: "save-frame" });
 });
+
+test("download the captions as an srt file", () => {
+  assert.deepEqual(parseCommand("download the captions"), { kind: "download-captions" });
+  assert.deepEqual(parseCommand("download the captions as an srt file"), { kind: "download-captions" });
+  assert.deepEqual(parseCommand("export the captions as srt"), { kind: "download-captions" });
+  assert.deepEqual(parseCommand("download captions"), { kind: "download-captions" });
+  // Adding captions still starts dictation, it never downloads.
+  assert.deepEqual(parseCommand("add captions").kind, "add-captions");
+});

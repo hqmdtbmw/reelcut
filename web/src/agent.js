@@ -89,6 +89,9 @@
 // "save this frame", "download this frame as a picture", "save
 // this frame as a png". Saving a frame is not an edit, so the app
 // does not record it in the undo history.
+//   { kind: "download-captions" }
+// "download the captions", "download the captions as an srt file",
+// "export the captions as srt". Downloading is not an edit either.
 //   { kind: "unknown", text }
 //
 // context is { clipCount, duration } so the parser can sanity check
@@ -133,6 +136,13 @@ export function parseCommand(rawText, context = {}) {
   // reads as some other verb further down.
   if (/(?:save|download)(?: this| the| a)? frame/.test(text)) {
     return { kind: "save-frame" };
+  }
+
+  // "download the captions", "download the captions as an srt
+  // file", "export the captions as srt". This comes before the
+  // plain "add captions" rule below, so it never starts dictation.
+  if (/(?:download|export|save)(?: the)? captions?(?: as (?:an? )?srt(?: file)?)?/.test(text)) {
+    return { kind: "download-captions" };
   }
 
   if (/silence/.test(text) && /remov|cut|delete|drop|get rid/.test(text)) {
@@ -571,4 +581,5 @@ export const EXAMPLE_COMMANDS = [
   "add music",
   "add picture in picture",
   "save this frame",
+  "download the captions as an srt file",
 ];

@@ -81,6 +81,7 @@ import { exportProgressLine, exportProgressPercent } from "./exportProgress.js";
 import { buildExportAudio, setExportClipVolume, stopExportAudio } from "./exportAudio.js";
 import { captionsFromEvent } from "./autoCaptions.js";
 import { normaliseCaption, updateCaption } from "./captions.js";
+import { captionsToSrt, srtFilename } from "./subtitles.js";
 import { normaliseTextOverlay, updateTextOverlay, positionName } from "./textOverlays.js";
 import {
   PIP_POSITIONS,
@@ -1958,6 +1959,9 @@ export default function App() {
       case "save-frame":
         saveFrame();
         return;
+      case "download-captions":
+        downloadCaptions();
+        return;
       default:
         setAgentSay(`I did not understand "${text}". Try one of these: ${EXAMPLE_COMMANDS.slice(0, 4).join(", ")}.`);
     }
@@ -1969,6 +1973,26 @@ export default function App() {
   // leaves it exactly as it was.
   function cancelExport() {
     exportCancelRef.current = true;
+  }
+
+  // Download the captions as an SRT file, the plain text format
+  // every video player and editor understands, so the captions
+  // can go with the video wherever it ends up. Downloading is not
+  // an edit, so it never touches undo.
+  function downloadCaptions() {
+    const srt = captionsToSrt(captionsRef.current);
+    if (!srt) {
+      setAgentSay("There are no captions yet. Add some first, then download them.");
+      return;
+    }
+    const blob = new Blob([srt], { type: "text/plain" });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement("a");
+    a.href = url;
+    a.download = srtFilename();
+    a.click();
+    setTimeout(() => URL.revokeObjectURL(url), 60_000);
+    setAgentSay(`Downloaded the captions as ${srtFilename()}.`);
   }
 
   // Save the frame under the playhead as a PNG, at the export
@@ -3411,7 +3435,8 @@ export default function App() {
             <p className="hint">
               Type captions here, press Listen and caption and it will listen while the video plays (Chrome only), or tell
               the agent "add captions" and it will listen the same way, or "add a caption hello there" to drop one at the
-              playhead. Click Edit on a caption to fix the words or the timing.
+              playhead. Click Edit on a caption to fix the words or the timing. Download them as an SRT file when you want
+              them to go with the video.
             </p>
             <div className="row">
               {listening ? (
@@ -3471,6 +3496,9 @@ export default function App() {
                 }}
               >
                 Add caption
+              </button>
+              <button type="button" onClick={downloadCaptions} disabled={!captions.length}>
+                Download captions as SRT
               </button>
             </div>
             {captions.map((c, i) =>
