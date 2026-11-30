@@ -1362,6 +1362,36 @@ export default function App() {
     setCaptions((prev) => [...prev, caption]);
   }
 
+  // Take every caption out at once, so a wrong batch does not need
+  // deleting one by one. The agent command and the panel button both
+  // run this, so undo works the same either way. An edit left open
+  // on a caption closes too, since the caption is gone.
+  function removeAllCaptions() {
+    if (!captions.length) {
+      setAgentSay("There are no captions yet, so there is nothing to take out.");
+      return;
+    }
+    recordHistory();
+    const count = captions.length;
+    setCaptions([]);
+    setEditingCaption(null);
+    setAgentSay(`Took out ${count} ${count === 1 ? "caption" : "captions"}.`);
+  }
+
+  // Take every line of text out at once, the same as the captions
+  // above. The agent command and the panel button both run this.
+  function removeAllText() {
+    if (!overlays.length) {
+      setAgentSay("There is no text yet, so there is nothing to take out.");
+      return;
+    }
+    recordHistory();
+    const count = overlays.length;
+    setOverlays([]);
+    setEditingOverlay(null);
+    setAgentSay(`Took out ${count} ${count === 1 ? "line" : "lines"} of text.`);
+  }
+
   function addCaptions() {
     const Recognition = window.SpeechRecognition || window.webkitSpeechRecognition;
     if (!Recognition) {
@@ -1463,6 +1493,9 @@ export default function App() {
         );
         return;
       }
+      case "remove-captions":
+        removeAllCaptions();
+        return;
       case "cut-first": {
         if (!clips.length) return setAgentSay("Import a video first.");
         const seconds = Math.min(parsed.seconds, total);
@@ -1711,6 +1744,9 @@ export default function App() {
         setAgentSay(`Added "${parsed.text}" from ${formatTime(parsed.start)} to ${formatTime(parsed.end)}.`);
         return;
       }
+      case "remove-text":
+        removeAllText();
+        return;
       case "mute":
         if (!clips.length) return setAgentSay("Import a video first.");
         recordHistory();
@@ -3296,7 +3332,8 @@ export default function App() {
           <div className="panel">
             <h2>Text overlays</h2>
             <p className="hint">
-              Click Edit on a line of text to fix the words, the timing or where it sits.
+              Click Edit on a line of text to fix the words, the timing or where it sits. Tell the agent "remove the text"
+              to take every line out at once.
             </p>
             <label>
               Text
@@ -3366,6 +3403,9 @@ export default function App() {
                 }}
               >
                 Add text
+              </button>
+              <button type="button" onClick={removeAllText} disabled={!overlays.length}>
+                Remove all
               </button>
             </div>
             {overlays.map((o, i) =>
@@ -3471,7 +3511,7 @@ export default function App() {
               Type captions here, press Listen and caption and it will listen while the video plays (Chrome only), or tell
               the agent "add captions" and it will listen the same way, or "add a caption hello there" to drop one at the
               playhead. Click Edit on a caption to fix the words or the timing. Download them as an SRT file when you want
-              them to go with the video.
+              them to go with the video. Tell the agent "remove the captions" to take them all out at once.
             </p>
             <div className="row">
               {listening ? (
@@ -3534,6 +3574,9 @@ export default function App() {
               </button>
               <button type="button" onClick={downloadCaptions} disabled={!captions.length}>
                 Download captions as SRT
+              </button>
+              <button type="button" onClick={removeAllCaptions} disabled={!captions.length}>
+                Remove all
               </button>
             </div>
             {captions.map((c, i) =>

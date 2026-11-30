@@ -222,6 +222,33 @@ test("undo, redo, split at the playhead and export", () => {
   assert.deepEqual(parseCommand("export the captions as srt"), { kind: "download-captions" });
 });
 
+test("remove the captions and the text", () => {
+  assert.deepEqual(parseCommand("remove the captions"), { kind: "remove-captions" });
+  assert.deepEqual(parseCommand("clear the captions"), { kind: "remove-captions" });
+  assert.deepEqual(parseCommand("take the captions out"), { kind: "remove-captions" });
+  assert.deepEqual(parseCommand("delete all the captions"), { kind: "remove-captions" });
+  assert.deepEqual(parseCommand("get rid of the captions"), { kind: "remove-captions" });
+  assert.deepEqual(parseCommand("remove the text"), { kind: "remove-text" });
+  assert.deepEqual(parseCommand("clear the text"), { kind: "remove-text" });
+  assert.deepEqual(parseCommand("take the text out"), { kind: "remove-text" });
+  assert.deepEqual(parseCommand("remove all the text overlays"), { kind: "remove-text" });
+  // The neighbours still win: adding and downloading are untouched.
+  assert.deepEqual(parseCommand("add a caption hello there", { playhead: 4, duration: 60 }), {
+    kind: "add-caption",
+    text: "hello there",
+    start: 4,
+    end: 6.5,
+  });
+  assert.deepEqual(parseCommand("add captions"), { kind: "add-captions" });
+  assert.deepEqual(parseCommand("download the captions as an srt file"), { kind: "download-captions" });
+  assert.deepEqual(parseCommand("add text hello there", { playhead: 4, duration: 60 }), {
+    kind: "add-text",
+    text: "hello there",
+    start: 4,
+    end: 6.5,
+  });
+});
+
 test("trim a clip to the playhead", () => {
   assert.deepEqual(parseCommand("trim this clip to the playhead", { selectedIndex: 1 }), {
     kind: "trim-to-playhead",

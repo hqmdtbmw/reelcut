@@ -96,6 +96,13 @@
 //   { kind: "download-captions" }
 // "download the captions", "download the captions as an srt file",
 // "export the captions as srt". Downloading is not an edit either.
+//   { kind: "remove-captions" }
+// "remove the captions", "clear the captions", "take the captions
+// out". Takes every caption out at once, so a wrong batch does not
+// need deleting one by one.
+//   { kind: "remove-text" }
+// "remove the text", "clear the text", "take the text out". Takes
+// every line of text out at once, the same way.
 //   { kind: "undo" } | { kind: "redo" }
 // "undo", "undo that", "undo the last change", "redo". Undo and
 // redo are not edits, so the app does not record them in the
@@ -155,6 +162,27 @@ export function parseCommand(rawText, context = {}) {
   // plain "add captions" rule below, so it never starts dictation.
   if (/(?:download|export|save)(?: the)? captions?(?: as (?:an? )?srt(?: file)?)?/.test(text)) {
     return { kind: "download-captions" };
+  }
+
+  // "remove the captions", "clear the captions", "take the
+  // captions out". This sits up here with the other caption rules,
+  // so it never reads as adding captions or downloading them.
+  if (
+    /(?:remove|clear|delete|drop|get rid of)(?: the| all| all the)? captions?\b/.test(text) ||
+    /take (?:the |all )?captions? out\b/.test(text)
+  ) {
+    return { kind: "remove-captions" };
+  }
+
+  // "remove the text", "clear the text", "take the text out".
+  // Takes every line of text out at once, so a wrong batch does
+  // not need deleting one by one. This sits with the caption rules
+  // above, so it never reads as adding text.
+  if (
+    /(?:remove|clear|delete|drop|get rid of)(?: the| all| all the)? (?:text|text overlays?)\b/.test(text) ||
+    /take (?:the |all )?text out\b/.test(text)
+  ) {
+    return { kind: "remove-text" };
   }
 
   // "undo", "undo that", "undo the last change", "redo",
@@ -620,6 +648,8 @@ export const EXAMPLE_COMMANDS = [
   "cut the boring parts",
   "add captions",
   "add a caption hello there",
+  "remove the captions",
+  "remove the text",
   "cut the first 5 seconds",
   "make a 30 second cutdown",
   "make it vertical",
