@@ -67,6 +67,9 @@
 // the selected clip, or "clip 2" when a number is given. A plain
 // "mute it" or "set volume to 50%" still hits every clip.
 //   { kind: "fade-all", seconds }
+//   { kind: "remove-fades" }
+// "add a fade" puts one at the start and end of every clip,
+// "remove the fades" takes them off again.
 //   { kind: "add-crossfade", index, rightIndex, seconds }
 //   { kind: "add-crossfade-all", seconds }
 //   { kind: "remove-crossfade", index, rightIndex }
@@ -625,6 +628,18 @@ export function parseCommand(rawText, context = {}) {
     }
   }
 
+  // "remove the fades", "take the fades out". The agent can add
+  // fades, so it should be able to take them off too. This sits
+  // before the fade rule below, so "remove" never reads as adding
+  // one, and "crossfade" never lands here because the word has no
+  // space before "fade" in it.
+  if (
+    /(?:remove|clear|delete|drop|get rid of)(?: the| all| all the)? fades?\b/.test(text) ||
+    /take (?:the |all )?fades? out\b/.test(text)
+  ) {
+    return { kind: "remove-fades" };
+  }
+
   const fade = text.match(/add (?:a )?fade(?:s)?(?: of (\d+(?:\.\d+)?) ?(?:s|seconds?)?)?/);
   if (fade) {
     return { kind: "fade-all", seconds: fade[1] ? parseFloat(fade[1]) : 0.5 };
@@ -685,6 +700,7 @@ export const EXAMPLE_COMMANDS = [
   "mute this clip",
   "set the volume to 50%",
   "add a crossfade between clip 1 and 2",
+  "remove the fades",
   "mute the audio track",
   "make it brighter",
   "add music",

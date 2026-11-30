@@ -1798,6 +1798,11 @@ export default function App() {
         setClips(clips.map((c) => ({ ...c, fadeIn: parsed.seconds, fadeOut: parsed.seconds })));
         setAgentSay(`Added a ${parsed.seconds} second fade at the start and end of every clip.`);
         return;
+      case "remove-fades":
+        recordHistory();
+        setClips(clips.map((c) => ({ ...c, fadeIn: 0, fadeOut: 0 })));
+        setAgentSay("Took the fades off every clip.");
+        return;
       case "add-crossfade": {
         if (clips.length < 2) return setAgentSay("I need at least two clips to put a crossfade between them.");
         const { clip: left, error } = resolveCommandClip(parsed.index, "add a crossfade after it");

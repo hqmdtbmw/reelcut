@@ -450,6 +450,14 @@ test("mute and volume on one clip", () => {
 test("fades", () => {
   assert.deepEqual(parseCommand("add a fade of 1 second"), { kind: "fade-all", seconds: 1 });
   assert.deepEqual(parseCommand("add fades"), { kind: "fade-all", seconds: 0.5 });
+  assert.deepEqual(parseCommand("remove the fades"), { kind: "remove-fades" });
+  assert.deepEqual(parseCommand("take the fades out"), { kind: "remove-fades" });
+  assert.deepEqual(parseCommand("clear the fade"), { kind: "remove-fades" });
+  // Taking a crossfade out still goes to the crossfade rule.
+  assert.deepEqual(parseCommand("remove the crossfade", { selectedIndex: 0 }), {
+    kind: "remove-crossfade",
+    index: -1,
+  });
 });
 
 test("cut the boring parts", () => {
