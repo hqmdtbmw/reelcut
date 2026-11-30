@@ -111,6 +111,10 @@
 // "export the video", "export it", "render the video", "start
 // the export". Starting an export is not an edit either, so it
 // never touches undo.
+//   { kind: "set-export-size", size }
+// "export in 720p", "make the export 720p", "use 1080p for the
+// export". Naming a size changes the size, it never starts an
+// export, and the choice is saved with the project.
 //   { kind: "unknown", text }
 //
 // context is { clipCount, duration } so the parser can sanity check
@@ -194,6 +198,17 @@ export function parseCommand(rawText, context = {}) {
   }
   if (/\bredo\b/.test(text)) {
     return { kind: "redo" };
+  }
+
+  // "export in 720p", "make the export 720p", "use 1080p for the
+  // export". This comes before the plain export rule below, so
+  // naming a size changes the size instead of starting an export.
+  const exportSize = text.match(
+    /(?:export|render)(?: in| at)? (720p|1080p)\b|(?:make|set) (?:the )?export (?:size )?(?:to )?(720p|1080p)\b|(?:use|switch)(?: to)? (720p|1080p) for (?:the )?export/,
+  );
+  if (exportSize) {
+    const size = exportSize[1] || exportSize[2] || exportSize[3];
+    return { kind: "set-export-size", size };
   }
 
   // "export the video", "export it", "render the video",
@@ -663,6 +678,7 @@ export const EXAMPLE_COMMANDS = [
   "duplicate this clip",
   "move this clip left",
   "undo that",
+  "export in 720p",
   "export the video",
   "add text hello world",
   "mute it",

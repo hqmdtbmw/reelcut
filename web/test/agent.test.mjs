@@ -595,6 +595,24 @@ test("save this frame", () => {
   assert.deepEqual(parseCommand("save the frame"), { kind: "save-frame" });
 });
 
+test("export size commands", () => {
+  assert.deepEqual(parseCommand("export in 720p"), { kind: "set-export-size", size: "720p" });
+  assert.deepEqual(parseCommand("make the export 720p"), { kind: "set-export-size", size: "720p" });
+  assert.deepEqual(parseCommand("export in 1080p"), { kind: "set-export-size", size: "1080p" });
+  assert.deepEqual(parseCommand("use 1080p for the export"), { kind: "set-export-size", size: "1080p" });
+  assert.deepEqual(parseCommand("set the export size to 720p"), { kind: "set-export-size", size: "720p" });
+  assert.deepEqual(parseCommand("export at 1080p"), { kind: "set-export-size", size: "1080p" });
+  assert.deepEqual(parseCommand("switch to 720p for the export"), { kind: "set-export-size", size: "720p" });
+  // Naming a size never starts an export, and the neighbours
+  // still win: a plain export starts one, and exporting the
+  // captions still downloads them.
+  assert.deepEqual(parseCommand("export the video"), { kind: "export-video" });
+  assert.deepEqual(parseCommand("export it"), { kind: "export-video" });
+  assert.deepEqual(parseCommand("export"), { kind: "export-video" });
+  assert.deepEqual(parseCommand("export the captions as srt"), { kind: "download-captions" });
+  assert.deepEqual(parseCommand("download the captions as an srt file"), { kind: "download-captions" });
+});
+
 test("download the captions as an srt file", () => {
   assert.deepEqual(parseCommand("download the captions"), { kind: "download-captions" });
   assert.deepEqual(parseCommand("download the captions as an srt file"), { kind: "download-captions" });

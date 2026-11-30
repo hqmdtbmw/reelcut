@@ -2010,6 +2010,10 @@ export default function App() {
         }
         doRedo();
         return;
+      case "set-export-size":
+        setExportSize(parsed.size);
+        setAgentSay(`Export size is ${parsed.size} now.`);
+        return;
       case "export-video":
         if (exportProgress !== null) {
           setAgentSay("Already exporting, give it a moment.");
