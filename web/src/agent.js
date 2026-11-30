@@ -24,6 +24,10 @@
 // index of -1 means the selected clip. A plain "speed it up" has
 // no clip in it and still speeds the whole thing.
 //   { kind: "split-at", seconds }
+// "split at 10 seconds" splits the clip under that time, and
+// "split this clip", "split here" and "split at the playhead"
+// split at the playhead instead, so you never have to name a
+// time when you are already parked on the cut.
 //   { kind: "seek", seconds } | { kind: "seek", to }
 //   { kind: "seek-clip", index, edge }
 // "go to 30 seconds", "jump to 1 minute", "go to 2 minutes
@@ -92,6 +96,14 @@
 //   { kind: "download-captions" }
 // "download the captions", "download the captions as an srt file",
 // "export the captions as srt". Downloading is not an edit either.
+//   { kind: "undo" } | { kind: "redo" }
+// "undo", "undo that", "undo the last change", "redo". Undo and
+// redo are not edits, so the app does not record them in the
+// undo history the way a real edit is recorded.
+//   { kind: "export-video" }
+// "export the video", "export it", "render the video", "start
+// the export". Starting an export is not an edit either, so it
+// never touches undo.
 //   { kind: "unknown", text }
 //
 // context is { clipCount, duration } so the parser can sanity check
@@ -143,6 +155,29 @@ export function parseCommand(rawText, context = {}) {
   // plain "add captions" rule below, so it never starts dictation.
   if (/(?:download|export|save)(?: the)? captions?(?: as (?:an? )?srt(?: file)?)?/.test(text)) {
     return { kind: "download-captions" };
+  }
+
+  // "undo", "undo that", "undo the last change", "redo",
+  // "redo that". Undo and redo are not edits, so the app does
+  // not record them in history. These come early, so "undo"
+  // never reads as some other verb further down.
+  if (/\bundo\b/.test(text)) {
+    return { kind: "undo" };
+  }
+  if (/\bredo\b/.test(text)) {
+    return { kind: "redo" };
+  }
+
+  // "export the video", "export it", "render the video",
+  // "start the export". This comes after the captions download
+  // rule, so "export the captions as srt" still downloads the
+  // captions instead of starting an export.
+  if (
+    /^(?:export|render)(?: the| this)?(?: video| movie| it)?$/.test(text) ||
+    /(?:export|render) (?:the |this )?(?:video|movie|it)\b/.test(text) ||
+    /start (?:the )?export/.test(text)
+  ) {
+    return { kind: "export-video" };
   }
 
   if (/silence/.test(text) && /remov|cut|delete|drop|get rid/.test(text)) {
@@ -256,6 +291,15 @@ export function parseCommand(rawText, context = {}) {
   }
   if (speedDown) {
     return { kind: "speed-all", factor: 0.75 };
+  }
+
+  // "split this clip", "split here", "split at the playhead".
+  // Splitting where the playhead sits, so you never have to
+  // name a time when you are already parked on the cut. This
+  // comes before the numbered split rule below, so a playhead
+  // split never falls through to it.
+  if (/split (?:this clip|here|at the playhead|the clip)\b/.test(text)) {
+    return { kind: "split-at", seconds: context.playhead ?? 0 };
   }
 
   const splitAt = text.match(/split (?:at|around) (\d+(?:\.\d+)?)\s*(?:seconds?|secs?|s\b)?/);
@@ -583,10 +627,13 @@ export const EXAMPLE_COMMANDS = [
   "speed the whole thing up",
   "speed this clip up",
   "split at 10 seconds",
+  "split this clip",
   "go to 30 seconds",
   "trim this clip to the playhead",
   "duplicate this clip",
   "move this clip left",
+  "undo that",
+  "export the video",
   "add text hello world",
   "mute it",
   "mute this clip",

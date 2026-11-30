@@ -1960,6 +1960,27 @@ export default function App() {
         );
         return;
       }
+      case "undo":
+        if (!canUndo(historyRef.current)) {
+          setAgentSay("Nothing to undo yet.");
+          return;
+        }
+        doUndo();
+        return;
+      case "redo":
+        if (!canRedo(historyRef.current)) {
+          setAgentSay("Nothing to redo.");
+          return;
+        }
+        doRedo();
+        return;
+      case "export-video":
+        if (exportProgress !== null) {
+          setAgentSay("Already exporting, give it a moment.");
+          return;
+        }
+        exportVideo();
+        return;
       case "save-frame":
         saveFrame();
         return;

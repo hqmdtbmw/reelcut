@@ -198,6 +198,30 @@ test("split and delete", () => {
   assert.deepEqual(parseCommand("delete clip 2"), { kind: "delete-clip", index: 1 });
 });
 
+test("undo, redo, split at the playhead and export", () => {
+  assert.deepEqual(parseCommand("undo"), { kind: "undo" });
+  assert.deepEqual(parseCommand("undo that"), { kind: "undo" });
+  assert.deepEqual(parseCommand("undo the last change"), { kind: "undo" });
+  assert.deepEqual(parseCommand("redo"), { kind: "redo" });
+  assert.deepEqual(parseCommand("redo that"), { kind: "redo" });
+  // Splitting at the playhead uses the playhead from context,
+  // so "split this clip" cuts where you are parked.
+  assert.deepEqual(parseCommand("split this clip", { playhead: 12 }), { kind: "split-at", seconds: 12 });
+  assert.deepEqual(parseCommand("split here", { playhead: 7.5 }), { kind: "split-at", seconds: 7.5 });
+  assert.deepEqual(parseCommand("split at the playhead", { playhead: 3 }), { kind: "split-at", seconds: 3 });
+  assert.deepEqual(parseCommand("split this clip"), { kind: "split-at", seconds: 0 });
+  // A numbered split still wins when a time is named.
+  assert.deepEqual(parseCommand("split at 10 seconds"), { kind: "split-at", seconds: 10 });
+  assert.deepEqual(parseCommand("export the video"), { kind: "export-video" });
+  assert.deepEqual(parseCommand("export it"), { kind: "export-video" });
+  assert.deepEqual(parseCommand("render the video"), { kind: "export-video" });
+  assert.deepEqual(parseCommand("start the export"), { kind: "export-video" });
+  assert.deepEqual(parseCommand("export"), { kind: "export-video" });
+  // Exporting the captions still downloads the captions,
+  // it never starts a video export.
+  assert.deepEqual(parseCommand("export the captions as srt"), { kind: "download-captions" });
+});
+
 test("trim a clip to the playhead", () => {
   assert.deepEqual(parseCommand("trim this clip to the playhead", { selectedIndex: 1 }), {
     kind: "trim-to-playhead",
