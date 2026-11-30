@@ -81,6 +81,7 @@ import { exportProgressLine, exportProgressPercent } from "./exportProgress.js";
 import { buildExportAudio, setExportClipVolume, stopExportAudio } from "./exportAudio.js";
 import { captionsFromEvent } from "./autoCaptions.js";
 import { normaliseCaption, updateCaption } from "./captions.js";
+import { normaliseTextOverlay, updateTextOverlay, positionName } from "./textOverlays.js";
 import {
   PIP_POSITIONS,
   PIP_SIZES,
@@ -138,6 +139,7 @@ export default function App() {
   // The caption being fixed in the panel, or null when none is.
   // It holds the row index plus the text and times as typed.
   const [editingCaption, setEditingCaption] = useState(null);
+  const [editingOverlay, setEditingOverlay] = useState(null);
   // Whether the browser is listening for captions right now, and the
   // plain words line under the button while it listens.
   const [listening, setListening] = useState(false);
@@ -3234,6 +3236,9 @@ export default function App() {
 
           <div className="panel">
             <h2>Text overlays</h2>
+            <p className="hint">
+              Click Edit on a line of text to fix the words, the timing or where it sits.
+            </p>
             <label>
               Text
               <input
@@ -3282,34 +3287,123 @@ export default function App() {
                 className="primary"
                 disabled={!overlayDraft.text.trim()}
                 onClick={() => {
-                  recordHistory();
                   const pos = POSITIONS[overlayDraft.position];
-                  setOverlays((prev) => [
-                    ...prev,
-                    { id: newId("text"), text: overlayDraft.text.trim(), start: overlayDraft.start, end: Math.max(overlayDraft.end, overlayDraft.start + 0.5), x: pos.x, y: pos.y, size: 64 },
-                  ]);
+                  const overlay = normaliseTextOverlay(
+                    {
+                      id: newId("text"),
+                      text: overlayDraft.text,
+                      start: overlayDraft.start,
+                      end: overlayDraft.end,
+                      x: pos.x,
+                      y: pos.y,
+                      size: 64,
+                    },
+                    total,
+                  );
+                  if (!overlay) return;
+                  recordHistory();
+                  setOverlays((prev) => [...prev, overlay]);
                   setOverlayDraft({ ...overlayDraft, text: "" });
                 }}
               >
                 Add text
               </button>
             </div>
-            {overlays.map((o) => (
-              <div className="overlay-row" key={o.id}>
-                <span>
-                  "{o.text}" · {formatTime(o.start)} to {formatTime(o.end)}
-                </span>
-                <button
-                  type="button"
-                  onClick={() => {
-                    recordHistory();
-                    setOverlays(overlays.filter((x) => x.id !== o.id));
-                  }}
-                >
-                  Remove
-                </button>
-              </div>
-            ))}
+            {overlays.map((o, i) =>
+              editingOverlay && editingOverlay.index === i ? (
+                <div className="overlay-row" key={o.id}>
+                  <span>
+                    <input
+                      type="text"
+                      aria-label="Text overlay words"
+                      value={editingOverlay.text}
+                      onChange={(e) => setEditingOverlay({ ...editingOverlay, text: e.target.value })}
+                    />
+                    <input
+                      type="number"
+                      aria-label="Text overlay starts at, in seconds"
+                      min={0}
+                      step={0.5}
+                      value={editingOverlay.start}
+                      onChange={(e) =>
+                        setEditingOverlay({ ...editingOverlay, start: parseFloat(e.target.value) || 0 })
+                      }
+                    />
+                    <input
+                      type="number"
+                      aria-label="Text overlay ends at, in seconds"
+                      min={0}
+                      step={0.5}
+                      value={editingOverlay.end}
+                      onChange={(e) =>
+                        setEditingOverlay({ ...editingOverlay, end: parseFloat(e.target.value) || 0 })
+                      }
+                    />
+                    <select
+                      aria-label="Text overlay place"
+                      value={editingOverlay.position}
+                      onChange={(e) => setEditingOverlay({ ...editingOverlay, position: e.target.value })}
+                    >
+                      {Object.keys(POSITIONS).map((p) => (
+                        <option key={p}>{p}</option>
+                      ))}
+                    </select>
+                  </span>
+                  <button
+                    type="button"
+                    disabled={!editingOverlay.text.trim()}
+                    onClick={() => {
+                      const pos = POSITIONS[editingOverlay.position] || POSITIONS.Bottom;
+                      const next = updateTextOverlay(
+                        overlays,
+                        editingOverlay.index,
+                        { ...editingOverlay, x: pos.x, y: pos.y },
+                        total,
+                      );
+                      if (next !== overlays) {
+                        recordHistory();
+                        setOverlays(next);
+                      }
+                      setEditingOverlay(null);
+                    }}
+                  >
+                    Save
+                  </button>
+                  <button type="button" onClick={() => setEditingOverlay(null)}>
+                    Cancel
+                  </button>
+                </div>
+              ) : (
+                <div className="overlay-row" key={o.id}>
+                  <span>
+                    "{o.text}" · {formatTime(o.start)} to {formatTime(o.end)}
+                  </span>
+                  <button
+                    type="button"
+                    onClick={() =>
+                      setEditingOverlay({
+                        index: i,
+                        text: o.text,
+                        start: o.start,
+                        end: o.end,
+                        position: positionName(POSITIONS, o.x, o.y) || "Bottom",
+                      })
+                    }
+                  >
+                    Edit
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      recordHistory();
+                      setOverlays(overlays.filter((x) => x.id !== o.id));
+                    }}
+                  >
+                    Remove
+                  </button>
+                </div>
+              ),
+            )}
           </div>
 
           <div className="panel">
