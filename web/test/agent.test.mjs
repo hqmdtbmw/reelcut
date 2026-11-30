@@ -87,6 +87,25 @@ test("vertical and horizontal", () => {
   assert.deepEqual(parseCommand("make it vertical"), { kind: "make-vertical" });
   assert.deepEqual(parseCommand("make this for tiktok"), { kind: "make-vertical" });
   assert.deepEqual(parseCommand("make it horizontal"), { kind: "make-horizontal" });
+  assert.deepEqual(parseCommand("make it 16:9"), { kind: "make-horizontal" });
+});
+
+test("square", () => {
+  assert.deepEqual(parseCommand("make it square"), { kind: "make-square" });
+  assert.deepEqual(parseCommand("square"), { kind: "make-square" });
+  assert.deepEqual(parseCommand("make it 1:1"), { kind: "make-square" });
+  assert.deepEqual(parseCommand("make it 1 by 1"), { kind: "make-square" });
+  assert.deepEqual(parseCommand("make a square video"), { kind: "make-square" });
+  // Vertical and horizontal still win when one is named too.
+  assert.deepEqual(parseCommand("make it vertical and square"), { kind: "make-vertical" });
+  assert.deepEqual(parseCommand("make it square and horizontal"), { kind: "make-horizontal" });
+  // The word on its own inside another command does not flip it.
+  assert.deepEqual(parseCommand("add text square", { playhead: 0, duration: 60 }), {
+    kind: "add-text",
+    text: "square",
+    start: 0,
+    end: 2.5,
+  });
 });
 
 test("speed commands", () => {

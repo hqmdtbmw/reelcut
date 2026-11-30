@@ -15,7 +15,7 @@
 // shorter than half a second.
 //   { kind: "cut-first", seconds }
 //   { kind: "cutdown", seconds }
-//   { kind: "make-vertical" } | { kind: "make-horizontal" }
+//   { kind: "make-vertical" } | { kind: "make-horizontal" } | { kind: "make-square" }
 //   { kind: "speed-all", factor }
 //   { kind: "speed-clip", index, mode, value }
 // "speed this clip up", "slow clip 2 down", "speed clip 2 to 2x",
@@ -194,6 +194,21 @@ export function parseCommand(rawText, context = {}) {
   }
   if (/horizontal/.test(text) || /16:9/.test(text) || /landscape/.test(text) || /for youtube/.test(text)) {
     return { kind: "make-horizontal" };
+  }
+
+  // "make it square", "square", "make it 1:1", "make it 1 by 1".
+  // This sits after the vertical and horizontal rules, so those
+  // still win when one is named too. The bare word only counts
+  // on its own, so "add text square" still adds the words
+  // instead of changing the shape.
+  if (
+    /make (?:it |this |the video )?(?:a )?square/.test(text) ||
+    /^square$/.test(text) ||
+    /square (?:format|video|export|orientation)/.test(text) ||
+    /1\s*:\s*1/.test(text) ||
+    /1 by 1/.test(text)
+  ) {
+    return { kind: "make-square" };
   }
 
   // "make a 30 second cutdown", "make a 60 second version",
@@ -564,6 +579,7 @@ export const EXAMPLE_COMMANDS = [
   "cut the first 5 seconds",
   "make a 30 second cutdown",
   "make it vertical",
+  "make it square",
   "speed the whole thing up",
   "speed this clip up",
   "split at 10 seconds",

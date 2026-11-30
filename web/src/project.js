@@ -20,7 +20,7 @@ import {
   normaliseEffects,
 } from "./timeline.js";
 import { PIP_POSITIONS, PIP_SIZES, clampPipVolume } from "./pip.js";
-import { normaliseExportSize } from "./exportSize.js";
+import { normaliseExportSize, normaliseOrientation } from "./exportSize.js";
 
 export const PROJECT_VERSION = 1;
 export const PROJECT_STORAGE_KEY = "reelcut-project-v1";
@@ -116,7 +116,9 @@ export function serialiseProject(state) {
   return {
     version: PROJECT_VERSION,
     playhead: finiteNumber(state.playhead, 0),
-    vertical: Boolean(state.vertical),
+    orientation: normaliseOrientation(
+      state.orientation ?? (state.vertical ? "vertical" : "horizontal"),
+    ),
     exportSize: normaliseExportSize(state.exportSize),
     timelineZoom: clampZoom(state.timelineZoom),
     clips: (state.clips || []).map(serialiseClip),
@@ -269,6 +271,22 @@ function parseMusic(raw) {
   };
 }
 
+// Work out the orientation of a saved project. New saves carry
+// an orientation string. Old saves only carry a vertical boolean,
+// so true reads as vertical and false or missing as horizontal.
+// A vertical that is present but not a boolean is wrong-shaped,
+// so the whole save is turned down instead of guessed at.
+function parseOrientation(raw) {
+  if (raw.vertical !== undefined && typeof raw.vertical !== "boolean") return null;
+  if (typeof raw.orientation === "string") {
+    return normaliseOrientation(raw.orientation);
+  }
+  if (typeof raw.vertical === "boolean") {
+    return raw.vertical ? "vertical" : "horizontal";
+  }
+  return "horizontal";
+}
+
 // Read saved project data back into an edit. Takes a JSON string
 // or an already parsed object. Returns null for anything corrupt,
 // old or wrong-shaped instead of throwing, so the app can just
@@ -292,16 +310,17 @@ export function parseProject(data) {
     !Array.isArray(raw.audioClips) ||
     !Array.isArray(raw.pips) ||
     !Number.isFinite(raw.playhead) ||
-    typeof raw.vertical !== "boolean" ||
     (raw.music !== null && typeof raw.music !== "object")
   ) {
     return null;
   }
+  const orientation = parseOrientation(raw);
+  if (orientation === null) return null;
   const music = parseMusic(raw.music);
   if (raw.music !== null && !music) return null;
   return {
     playhead: Math.max(0, raw.playhead),
-    vertical: raw.vertical,
+    orientation,
     exportSize: normaliseExportSize(raw.exportSize),
     timelineZoom: clampZoom(raw.timelineZoom),
     clips: raw.clips.map(parseClip).filter(Boolean),

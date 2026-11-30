@@ -161,6 +161,12 @@ header.top p {
   margin: 0 auto;
 }
 
+.preview-wrap.square {
+  aspect-ratio: 1 / 1;
+  max-width: 560px;
+  margin: 0 auto;
+}
+
 .preview-wrap video {
   width: 100%;
   height: 100%;

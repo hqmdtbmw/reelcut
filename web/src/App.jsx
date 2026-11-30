@@ -122,7 +122,7 @@ export default function App() {
   const [playing, setPlaying] = useState(false);
   const [overlays, setOverlays] = useState([]);
   const [captions, setCaptions] = useState([]);
-  const [vertical, setVertical] = useState(false);
+  const [orientation, setOrientation] = useState("horizontal");
   // The export size, 720p or 1080p. It is saved with the edit,
   // so a project you come back to exports at the size you picked.
   const [exportSize, setExportSize] = useState(DEFAULT_EXPORT_SIZE);
@@ -257,7 +257,7 @@ export default function App() {
       music: saved.music,
       pips: saved.pips,
     });
-    setVertical(saved.vertical);
+    setOrientation(saved.orientation);
     setExportSize(saved.exportSize);
     setTimelineZoom(saved.timelineZoom);
     setPlayhead(Math.min(saved.playhead, totalDuration(saved.clips)));
@@ -327,7 +327,7 @@ export default function App() {
             music,
             pips,
             playhead: playheadRef.current,
-            vertical,
+            orientation,
             exportSize,
             timelineZoom,
           }),
@@ -337,7 +337,7 @@ export default function App() {
       // Storage full or unavailable in this browser, the edit
       // just is not saved this time.
     }
-  }, [clips, overlays, captions, audioClips, music, pips, vertical, exportSize, timelineZoom]);
+  }, [clips, overlays, captions, audioClips, music, pips, orientation, exportSize, timelineZoom]);
 
   // Load the Rust core compiled to WebAssembly. If it fails to load,
   // the app keeps working on the JavaScript mirror in timeline.js.
@@ -917,7 +917,7 @@ export default function App() {
     setSelectedPipId(null);
     setPlayhead(0);
     setPlaying(false);
-    setVertical(false);
+    setOrientation("horizontal");
     setExportSize(DEFAULT_EXPORT_SIZE);
     setTimelineZoom(TIMELINE_ZOOM_DEFAULT);
     setMissingFiles([]);
@@ -1506,12 +1506,16 @@ export default function App() {
         return;
       }
       case "make-vertical":
-        setVertical(true);
+        setOrientation("vertical");
         setAgentSay("Done, it is vertical now, 9 by 16, ready for TikTok or Reels.");
         return;
       case "make-horizontal":
-        setVertical(false);
+        setOrientation("horizontal");
         setAgentSay("Done, it is horizontal now, 16 by 9.");
+        return;
+      case "make-square":
+        setOrientation("square");
+        setAgentSay("Done, it is square now, 1 by 1, ready for the Instagram feed.");
         return;
       case "speed-all": {
         if (!clips.length) return setAgentSay("Import a video first.");
@@ -2019,7 +2023,7 @@ export default function App() {
     }
     video.pause();
     const t = playhead;
-    const { width, height } = exportDimensions(vertical, exportSize);
+    const { width, height } = exportDimensions(orientation, exportSize);
     // Land the main video on the exact frame at the playhead.
     const want = clip.sourceIn + (t - clip.start) * clip.speed;
     await seekVideoTo(video, Math.min(want, clip.sourceOut - 0.05));
@@ -2114,7 +2118,7 @@ export default function App() {
     setExportElapsed(0);
     exportCancelRef.current = false;
     setPlaying(false);
-    const { width, height } = exportDimensions(vertical, exportSize);
+    const { width, height } = exportDimensions(orientation, exportSize);
     const canvas = document.createElement("canvas");
     canvas.width = width;
     canvas.height = height;
@@ -2506,7 +2510,7 @@ export default function App() {
 
       <div className="workspace">
         <div>
-          <div className={`preview-wrap ${vertical ? "vertical" : ""}`}>
+          <div className={`preview-wrap ${orientation === "horizontal" ? "" : orientation}`}>
             {currentClip ? (
               <>
                 <video
@@ -2833,8 +2837,14 @@ export default function App() {
               <button type="button" onClick={() => audioInputRef.current?.click()}>
                 Add audio
               </button>
-              <button type="button" onClick={() => setVertical(!vertical)}>
-                {vertical ? "Make horizontal" : "Make vertical"}
+              <button type="button" onClick={() => setOrientation("horizontal")} disabled={orientation === "horizontal"}>
+                Horizontal
+              </button>
+              <button type="button" onClick={() => setOrientation("vertical")} disabled={orientation === "vertical"}>
+                Vertical
+              </button>
+              <button type="button" onClick={() => setOrientation("square")} disabled={orientation === "square"}>
+                Square
               </button>
               <button type="button" onClick={stopListening}>
                 Stop listening

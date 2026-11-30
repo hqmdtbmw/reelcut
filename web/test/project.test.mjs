@@ -11,7 +11,7 @@ function fakeFile(name, size) {
 function sampleState() {
   return {
     playhead: 4.5,
-    vertical: true,
+    orientation: "vertical",
     clips: [
       {
         id: "clip-1",
@@ -93,7 +93,7 @@ test("serialise and parse round trip keeps the whole edit", () => {
   const back = parseProject(json);
   assert.notEqual(back, null);
   assert.equal(back.playhead, 4.5);
-  assert.equal(back.vertical, true);
+  assert.equal(back.orientation, "vertical");
   assert.equal(back.clips.length, 2);
   const first = back.clips[0];
   assert.equal(first.name, "beach.mp4");
@@ -147,10 +147,43 @@ test("a parsed project carries no file and no blob URL", () => {
   assert.equal(back.pips[0].url, null);
 });
 
+test("a square project round trips", () => {
+  const back = parseProject(JSON.stringify(serialiseProject({ ...sampleState(), orientation: "square" })));
+  assert.notEqual(back, null);
+  assert.equal(back.orientation, "square");
+});
+
+test("an old save with vertical true loads as vertical", () => {
+  const saved = serialiseProject(sampleState());
+  delete saved.orientation;
+  saved.vertical = true;
+  const back = parseProject(JSON.stringify(saved));
+  assert.notEqual(back, null);
+  assert.equal(back.orientation, "vertical");
+});
+
+test("an old save with vertical false loads as horizontal", () => {
+  const saved = serialiseProject(sampleState());
+  delete saved.orientation;
+  saved.vertical = false;
+  const back = parseProject(JSON.stringify(saved));
+  assert.notEqual(back, null);
+  assert.equal(back.orientation, "horizontal");
+});
+
+test("an old save with no orientation and no vertical loads as horizontal", () => {
+  const saved = serialiseProject(sampleState());
+  delete saved.orientation;
+  delete saved.vertical;
+  const back = parseProject(JSON.stringify(saved));
+  assert.notEqual(back, null);
+  assert.equal(back.orientation, "horizontal");
+});
+
 test("a project with no music and no clips round trips", () => {
   const back = parseProject(JSON.stringify(serialiseProject({
     playhead: 0,
-    vertical: false,
+    orientation: "horizontal",
     clips: [],
     overlays: [],
     captions: [],
