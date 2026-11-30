@@ -59,6 +59,19 @@ export function drawFrameOverlays(ctx, overlays, captions, t, width, height) {
   }
 }
 
+// Seek a video element to a time only when it has drifted past
+// the threshold, and wait until the frame lands before returning.
+// A clip already in step resolves true at once without seeking,
+// so an export frame that is already on the right picture costs
+// nothing and never waits. A seek that never lands gives up after
+// the timeout and resolves false, so the caller draws whatever
+// frame is there instead of hanging.
+export function seekIfDrifted(el, time, drift = 0.3, timeoutMs = 2000) {
+  if (!el) return Promise.resolve(false);
+  if (Math.abs(el.currentTime - time) <= drift) return Promise.resolve(true);
+  return seekVideoTo(el, time, timeoutMs);
+}
+
 // Move a video element to a time and wait until the frame lands,
 // or give up after a couple of seconds and let the caller draw
 // whatever frame is there. An element already on the right frame

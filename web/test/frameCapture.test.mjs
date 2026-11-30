@@ -4,6 +4,7 @@ import {
   drawCovered,
   drawFrameOverlays,
   frameFilename,
+  seekIfDrifted,
   seekVideoTo,
 } from "../src/frameCapture.js";
 
@@ -150,4 +151,27 @@ test("seeking gives up after the timeout instead of hanging", async () => {
 
 test("seeking with no element resolves false", async () => {
   assert.equal(await seekVideoTo(null, 12), false);
+});
+
+test("a clip already in step is left alone by the drift check", async () => {
+  const { el } = fakeVideo(5);
+  assert.equal(await seekIfDrifted(el, 5.2), true);
+  assert.equal(el.currentTime, 5);
+});
+
+test("a clip that drifted is sought and waited for", async () => {
+  const { el } = fakeVideo(0);
+  const done = seekIfDrifted(el, 12);
+  assert.equal(el.currentTime, 12);
+  el.fire("seeked");
+  assert.equal(await done, true);
+});
+
+test("a drifted clip that never lands gives up after the timeout", async () => {
+  const { el } = fakeVideo(0);
+  assert.equal(await seekIfDrifted(el, 12, 0.3, 10), false);
+});
+
+test("the drift check with no element resolves false", async () => {
+  assert.equal(await seekIfDrifted(null, 12), false);
 });

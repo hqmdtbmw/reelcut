@@ -76,7 +76,7 @@ import {
 import { EXAMPLE_COMMANDS, clampSeek, parseCommand } from "./agent.js";
 import { PROJECT_STORAGE_KEY, matchProjectFiles, parseProject, serialiseProject } from "./project.js";
 import { DEFAULT_EXPORT_SIZE, exportBitrate, exportDimensions } from "./exportSize.js";
-import { drawCovered, drawFrameOverlays, frameFilename, seekVideoTo } from "./frameCapture.js";
+import { drawCovered, drawFrameOverlays, frameFilename, seekIfDrifted, seekVideoTo } from "./frameCapture.js";
 import { exportProgressLine, exportProgressPercent } from "./exportProgress.js";
 import { buildExportAudio, setExportClipVolume, stopExportAudio } from "./exportAudio.js";
 import { captionsFromEvent } from "./autoCaptions.js";
@@ -2368,7 +2368,11 @@ export default function App() {
                 Number.isFinite(pipVideo.duration) && pipVideo.duration > 0 ? pipVideo.duration : undefined;
               const offset = pipFileOffset(pip, t, fileDuration, packed);
               const seekTo = fileDuration ? Math.min(offset, Math.max(0, fileDuration - 0.05)) : offset;
-              if (Math.abs(pipVideo.currentTime - seekTo) > 0.3) pipVideo.currentTime = seekTo;
+              // Wait for the overlay to land on its frame before
+              // drawing it, or the export shows the picture from
+              // before the seek. A short wait here, so a slow seek
+              // stalls one frame instead of the whole export.
+              await seekIfDrifted(pipVideo, seekTo, 0.3, 500);
               if (pipVideo.paused) {
                 pipVideo.playbackRate = clip.speed;
                 pipVideo.play().catch(() => {});
